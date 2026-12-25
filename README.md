@@ -23,13 +23,19 @@ La corsa sui muri parte da sola: salta accanto a una parete tenendo premuto avan
 
 Da case diverse può servire aprire la porta **UDP 24567** sul router di chi ospita e dare agli altri l'indirizzo pubblico; con alcuni operatori non basta. Se chi ospita esce, la partita finisce. Tutti devono avere la stessa versione.
 
+Limiti noti:
+- Si usano solo indirizzi IPv4.
+- Se il gioco di chi ospita resta bloccato per più di 4,5 s, gli altri tornano al menu con "Connessione persa". Su Windows potrebbe succedere trascinando a lungo la finestra dell'host: non è stato ancora provato su un PC reale. Il limite non si può alzare molto, perché un host caduto va riconosciuto entro 5 s.
+- Chi gioca su un PC che non regge 60 passi al secondo perde qualche comando: oltre 250 ms di ritardo il server prosegue da solo con i comandi rilasciati.
+
 ## Prove
 ```
+./build_windows.sh        # prima: una prova controlla il pacchetto
 ./run_tests.sh            # tutte: circa 6 minuti
-./run_tests.sh rapida     # senza le due prove di rete lunghe: circa 40 secondi
+./run_tests.sh rapida     # senza le due prove di rete lunghe: circa 1 minuto
 ./run_tests.sh movimento  # una o più suite; "movimento:r5" filtra per nome
 ```
-Codice di uscita 0 se tutto passa, 1 altrimenti. Suite: `movimento`, `arena`, `comandi`, `interfaccia`, `rete` (tempo simulato), `processi` (processi separati), `prestazioni`, `qualita` (R15, 5 minuti reali), `resistenza` (200 ms e 5%, 1 minuto). Servono Linux e Godot 4.8, indicato con la variabile `GODOT` se non è nel PATH.
+Codice di uscita: 0 se tutto passa, 1 se qualcosa fallisce, 3 se qualche prova non si è potuta eseguire (compare come `SALTATA` e l'esito è `INCOMPLETO`). Suite: `movimento`, `arena`, `comandi`, `interfaccia`, `rete` (tempo simulato), `processi` (processi separati), `prestazioni`, `qualita` (R15, 5 minuti reali), `resistenza` (200 ms e 5%, 1 minuto). Servono Linux e Godot 4.8, indicato con la variabile `GODOT` se non è nel PATH.
 
 Schermate per il controllo visivo:
 ```

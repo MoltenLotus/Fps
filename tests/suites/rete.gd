@@ -394,6 +394,22 @@ func test_host_sparito() -> void:
 	check(c2.end_reason == GameClient.End.HOST_CLOSED, "host uscito: avviso immediato")
 
 
+## Host bloccato per poco più di 4 s (per esempio mentre se ne trascina la finestra): si riprende.
+func test_host_bloccato_e_ripreso() -> void:
+	var lan := Lan.new()
+	var c := lan.join(60.0)
+	lan.run(60)
+	for i in 255:
+		lan.link.now_ms += 1000.0 / 60.0
+		c.tick(PlayerCmd.make(F, 0, 0, 0))
+	check(c.status == P, "4,25 s di silenzio non chiudono la partita")
+	lan.run(120)
+	check(c.status == P and lan.server.players.size() == 1, "alla ripresa si continua")
+	near(c.state.pos.distance_to(lan.player(c).state.pos), 0.0, 0.01, "client e server coincidono")
+	check(lan.player(c).queue.size() <= 3, "nessun ritardo residuo (%d in coda)" % lan.player(c).queue.size())
+	lan.close()
+
+
 func test_partita_piena_e_versione() -> void:
 	var lan := Lan.new()
 	for i in 8:
