@@ -307,6 +307,11 @@ func test_riconciliazione_dopo_passi_imposti() -> void:
 ## Comandi trattenuti dalla rete e consegnati tutti insieme: quelli dei passi già imposti
 ## si scartano, gli altri recuperano il ritardo.
 func test_comandi_tardivi_scartati() -> void:
+	for blocked: int in [22, 28, 40]:
+		_late_commands(blocked)
+
+
+func _late_commands(blocked: int) -> void:
 	var lan := Lan.new()
 	var c := lan.join(60.0)
 	var fwd := func(_k: int, _c: GameClient) -> PlayerCmd: return PlayerCmd.make(F, 0, 0, S)
@@ -315,15 +320,15 @@ func test_comandi_tardivi_scartati() -> void:
 	var up: NetSim = lan.ends[0].up
 	var steps := p.steps_done
 	var seq := p.last_seq
-	for i in 40:
+	for i in blocked:
 		up._queue.map(func(q: Array) -> void: q[0] = maxf(q[0], lan.link.now_ms + 20.0))
 		lan.run(1)
 	var imposed := p.imposed_total
-	check(imposed >= 20, "passi imposti durante il blocco: %d" % imposed)
+	check(imposed >= blocked - 20, "passi imposti durante il blocco: %d" % imposed)
 	lan.run(30, fwd)
 	check(p.imposed_total == imposed, "nessun altro passo imposto dopo la consegna")
-	near(p.steps_done - steps, 70, 2, "il tempo perso è recuperato")
-	near((p.last_seq - seq) - (p.steps_done - steps - imposed), imposed, 2, "comandi scartati quanti i passi imposti")
+	near(p.steps_done - steps, blocked + 30, 2, "il tempo perso è recuperato")
+	near((p.last_seq - seq) - (p.steps_done - steps - imposed), imposed, 1, "comandi scartati quanti i passi imposti")
 	check(p.queue.size() <= 3, "nessun ritardo residuo in coda (%d)" % p.queue.size())
 	lan.run(60)
 	near(c.state.pos.distance_to(p.state.pos), 0.0, 0.01, "client e server coincidono")
