@@ -3,13 +3,14 @@ extends RefCounted
 ## Messaggi binari a lunghezza verificata. Nessuna deserializzazione di oggetti.
 
 const MAGIC := 0x50465053
-const VERSION := 1 ## Da aumentare a ogni modifica incompatibile.
+const VERSION := 2 ## Da aumentare a ogni modifica incompatibile.
 
 enum C2S { HELLO = 1, COMMANDS = 2 }
 enum S2C { WELCOME = 1, REJECT = 2, SNAPSHOT = 3 }
 enum Reject { FULL = 1, VERSION = 2, ABUSE = 3 }
 
 const REMOTE_BYTES := 18
+const SNAPSHOT_HEAD := 11 + PlayerState.BYTES
 
 
 ## Vista di un giocatore remoto, quantizzata.
@@ -29,6 +30,7 @@ class RemoteView:
 class Snapshot:
 	var tick := 0
 	var ack := 0
+	var lag := 0 ## Passi di cui il giocatore è indietro rispetto al server.
 	var own: PlayerState
 	var remotes: Array[RemoteView] = []
 
@@ -100,14 +102,15 @@ static func reject(reason: Reject) -> PackedByteArray:
 	return PackedByteArray([S2C.REJECT, reason])
 
 
-static func snapshot_head(tick: int, ack: int, own: PlayerState, remote_count: int) -> PackedByteArray:
+static func snapshot_head(tick: int, ack: int, own: PlayerState, remote_count: int, lag := 0) -> PackedByteArray:
 	var b := PackedByteArray()
-	b.resize(10 + PlayerState.BYTES)
+	b.resize(SNAPSHOT_HEAD)
 	b.encode_u8(0, S2C.SNAPSHOT)
 	b.encode_u32(1, tick)
 	b.encode_u32(5, ack)
 	b.encode_u8(9, remote_count)
 	own.write(b, 10)
+	b.encode_u8(10 + PlayerState.BYTES, clampi(lag, 0, 255))
 	return b
 
 
@@ -129,7 +132,7 @@ static func remote(id: int, s: PlayerState, cmd: PlayerCmd) -> PackedByteArray:
 
 
 static func read_snapshot(b: PackedByteArray) -> Snapshot:
-	var head := 10 + PlayerState.BYTES
+	var head := SNAPSHOT_HEAD
 	if b.size() < head or b.decode_u8(0) != S2C.SNAPSHOT:
 		return null
 	var count := b.decode_u8(9)
@@ -138,6 +141,7 @@ static func read_snapshot(b: PackedByteArray) -> Snapshot:
 	var snap := Snapshot.new()
 	snap.tick = b.decode_u32(1)
 	snap.ack = b.decode_u32(5)
+	snap.lag = b.decode_u8(10 + PlayerState.BYTES)
 	snap.own = PlayerState.read(b, 10)
 	if snap.own == null:
 		return null

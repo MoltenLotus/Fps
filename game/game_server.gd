@@ -262,7 +262,7 @@ func _send_snapshots() -> void:
 		views[id] = Protocol.remote(id, players[id].state, players[id].last_cmd)
 	for id: int in players:
 		var p: Player = players[id]
-		var b := Protocol.snapshot_head(tick_count, p.last_seq if p.started else 0, p.state, players.size() - 1)
+		var b := Protocol.snapshot_head(tick_count, p.last_seq if p.started else 0, p.state, players.size() - 1, p.lag)
 		for other: int in views:
 			if other != id:
 				b.append_array(views[other])

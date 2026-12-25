@@ -28,6 +28,9 @@ signal snapshot_applied(snap: Protocol.Snapshot)
 var _seq := 0
 var _pending: Array[PlayerCmd] = []
 var _history := {} ## seq -> PlayerState previsto
+var _lags: Array[int] = [] ## Ritardi del proprio tempo comunicati dagli ultimi aggiornamenti.
+var _extra: Array[int] = [] ## Sequenze dei passi di recupero non ancora elaborate dal server.
+var _last_extra := 0
 var _clock := 0
 var _clock_offset := 0.0
 var _last_snapshot_tick := -1
@@ -55,6 +58,31 @@ func tick(cmd: PlayerCmd) -> void:
 		_end(End.LOST)
 	if status != Status.PLAYING or not ready:
 		return
+	_step(cmd)
+	if _lasting_lag() > _extra.size() and _clock - _last_extra >= GameConfig.CATCHUP_EVERY:
+		_catch_up(cmd)
+	transport.send(0, Protocol.commands(_pending.slice(-GameConfig.CMD_REDUNDANCY)), false)
+	visual_offset *= 0.85
+
+
+## Un passo in più con lo stesso comando, per recuperare il tempo perso in uno scatto. Non
+## supera mai il ritardo dichiarato dal server, che comunque non ne eseguirebbe altri.
+## Lo spostamento in più si distribuisce sui fotogrammi seguenti, così non si vede.
+func _catch_up(cmd: PlayerCmd) -> void:
+	var from := previous_pos
+	_step(cmd.copy())
+	_extra.append(_seq)
+	_last_extra = _clock
+	visual_offset = (visual_offset + from - previous_pos).limit_length(1.0)
+
+
+## Ritardo rimasto per tutto l'ultimo mezzo secondo: quello dei comandi solo in viaggio
+## sparisce quando arrivano, e recuperarlo allungherebbe la coda del server.
+func _lasting_lag() -> int:
+	return _lags.min() if _lags.size() == GameConfig.ticks(GameConfig.CATCHUP_AFTER) / GameConfig.SNAPSHOT_EVERY else 0
+
+
+func _step(cmd: PlayerCmd) -> void:
 	_seq += 1
 	cmd.seq = _seq
 	previous_pos = state.pos
@@ -62,8 +90,6 @@ func tick(cmd: PlayerCmd) -> void:
 	if _pending.size() > MAX_PENDING:
 		_history.erase(_pending.pop_front().seq)
 	_predict(cmd)
-	transport.send(0, Protocol.commands(_pending.slice(-GameConfig.CMD_REDUNDANCY)), false)
-	visual_offset *= 0.85
 
 
 func leave() -> void:
@@ -126,6 +152,11 @@ func _on_snapshot(snap: Protocol.Snapshot) -> void:
 	else:
 		_clock_offset += (sample - _clock_offset) * 0.05
 	_last_snapshot_tick = snap.tick
+	_lags.append(mini(snap.lag, GameConfig.CMD_LAG_MAX))
+	if _lags.size() > GameConfig.ticks(GameConfig.CATCHUP_AFTER) / GameConfig.SNAPSHOT_EVERY:
+		_lags.pop_front()
+	while not _extra.is_empty() and _extra[0] <= snap.ack:
+		_extra.pop_front()
 	_reconcile(snap)
 	var seen := {}
 	for r in snap.remotes:

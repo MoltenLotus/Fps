@@ -27,6 +27,7 @@ tastiera/pad ─ PlayerInput ─ PlayerCmd ─┬─ GameClient (predizione) ─
 ## Rete
 - **Client verso server**: solo comandi di 7 byte (pulsanti, movimento, sguardo) con numero di sequenza. Ogni pacchetto ripete gli ultimi 8: per perderne uno devono sparire 8 pacchetti di fila.
 - **Server**: esegue un comando per passo, con una coda di 2 contro le variazioni di latenza. Chi invia di più non va più veloce. Per ogni giocatore conta di quanti passi il suo tempo è indietro dal primo comando eseguito: fino a 15 (250 ms) si recuperano; oltre, il server esegue i passi mancanti con comandi rilasciati e scarta i comandi che arrivano dopo per quei passi. Un tasto rimasto premuto non vale come nuova pressione quando i comandi riprendono.
+- **Recupero dopo uno scatto**: il server comunica a ogni giocatore di quanti passi è indietro. Se il ritardo dura mezzo secondo il client esegue e invia un passo in più ogni 10, senza superare quel ritardo, finché si azzera; la telecamera distribuisce lo spostamento in più sui fotogrammi seguenti. Un client truccato non ci guadagna: il server esegue comunque al massimo i passi di cui il giocatore è indietro.
 - **Server verso client**: 30 volte al secondo lo stato completo del proprio giocatore e una vista ridotta degli altri.
 - **Riconciliazione**: il client confronta lo stato ricevuto con quello previsto per lo stesso comando. Se differiscono riparte da quello del server e riesegue i comandi in sospeso.
 - **Remoti**: interpolati 100 ms nel passato.

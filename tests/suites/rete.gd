@@ -279,6 +279,75 @@ func test_client_regolare_mai_forzato() -> void:
 	lan.close()
 
 
+## Giocatore onesto che a ogni scatto perde `lost` passi per sempre, circa ogni 5 s per 5 minuti.
+func test_scatti_ripetuti_recuperati() -> void:
+	for lost: int in [4, 10]:
+		for k in 4:
+			var lan := Lan.new()
+			var c := lan.join(100.0, 10.0, 0.02)
+			lan.ends[0].up.rng.seed = k + 5
+			lan.ends[0].down.rng.seed = k + 50
+			lan.run(60)
+			var corr := Stats.new()
+			c.corrected.connect(corr.add)
+			var d := MixedDriver.new(500 + k)
+			var rng := RandomNumberGenerator.new()
+			rng.seed = k
+			var hit := 200
+			var skip_ := 0
+			var t := 0
+			var worst := 0
+			for i in 18000:
+				if i == hit:
+					# Recupero concluso: prima dello scatto dopo non resta ritardo accumulato.
+					worst = maxi(worst, lan.player(c).lag)
+					skip_ = lost
+					hit += rng.randi_range(200, 400)
+				var idle := skip_ > 0
+				skip_ -= int(idle)
+				lan.run(1, func(_k: int, cl: GameClient) -> PlayerCmd:
+					if idle:
+						return null
+					# Metà dei giri: salto e jetpack tenuto, il caso che soffre di più i passi imposti.
+					return d.next(cl.state) if k % 2 else PlayerCmd.make(Vector2.ZERO, 0, 0, J if t % 300 < 10 or t % 300 >= 14 and t % 300 < 85 else 0))
+				t += int(not idle)
+			var what := "scatti da %d passi, giro %d" % [lost, k]
+			check(lan.player(c).imposed_total == 0, "%s: %d passi imposti" % [what, lan.player(c).imposed_total])
+			check(worst <= 2, "%s: ritardo residuo %d passi" % [what, worst])
+			check(corr.percentile(0.95) <= 0.10 and corr.top() <= 0.50, "%s: correzioni 95%% %.3f, max %.3f m" % [what, corr.percentile(0.95), corr.top()])
+			lan.close()
+
+
+## Il recupero è graduale, non supera il credito del server e non si vede: la telecamera
+## non accelera di colpo.
+func test_recupero_graduale() -> void:
+	var lan := Lan.new()
+	var c := lan.join(100.0, 0.0, 0.0)
+	var fwd := func(_k: int, _c: GameClient) -> PlayerCmd: return PlayerCmd.make(F, -PI / 2, 0, S)
+	lan.run(60)
+	lan.run(8, func(_k: int, _c: GameClient) -> PlayerCmd: return null)
+	var from := c._seq
+	var seqs := []
+	var drawn := []
+	for i in 150:
+		var s0 := c._seq
+		lan.run(1, fwd)
+		seqs.append(c._seq - s0)
+		drawn.append(c.state.pos + c.visual_offset)
+	check(seqs.max() == 2, "mai più di un passo in più per volta (%d)" % seqs.max())
+	var last := -100
+	for i in seqs.size():
+		if seqs[i] == 2:
+			check(i - last >= 10, "almeno 10 passi tra un recupero e l'altro (%d)" % (i - last))
+			last = i
+	between(c._seq - from - 150, 6, 9, "passi recuperati degli 8 persi")
+	check(lan.player(c).lag == 0, "ritardo azzerato (%d)" % lan.player(c).lag)
+	for i in range(20, 140):
+		var step: float = drawn[i].distance_to(drawn[i - 1]) * 60.0
+		between(step, 7.4, 7.5 * 1.25, "velocità mostrata al passo %d" % i)
+	lan.close()
+
+
 ## Client fermo per un secondo in piena corsa: i passi imposti arrivano anche a lui e,
 ## ripreso il ritmo, la previsione torna esatta.
 func test_riconciliazione_dopo_passi_imposti() -> void:
@@ -333,6 +402,33 @@ func _late_commands(blocked: int) -> void:
 	lan.run(60)
 	near(c.state.pos.distance_to(p.state.pos), 0.0, 0.01, "client e server coincidono")
 	lan.close()
+
+
+## Dopo 15 passi dall'ultimo imposto lo scarto scade: i comandi che arrivano da lì in poi
+## sono buoni anche se in gruppo.
+func test_scadenza_scarto_tardivi() -> void:
+	for wait: int in [5, 14, 16, 40]:
+		var lan := Lan.new()
+		var r := RawClient.new(lan)
+		for i in 30:
+			r.send(0)
+			r.tick()
+		while r.player.imposed_total < 10:
+			r.tick()
+		# `wait` passi regolari dopo l'ultimo imposto, poi 20 comandi insieme: 4 oltre il ritardo.
+		for i in wait - 1:
+			r.send(0)
+			r.tick()
+		check(r.player.imposed_total == 10, "nessun altro passo imposto")
+		var seq := r.player.last_seq
+		var steps := r.player.steps_done
+		for i in 20:
+			r.send(0)
+		for i in 10:
+			r.tick()
+		var dropped := (r.player.last_seq - seq) - (r.player.steps_done - steps)
+		near(dropped, 4 if wait <= 15 else 0, 0, "comandi scartati %d passi dopo l'ultimo imposto" % wait)
+		lan.close()
 
 
 ## Nei messaggi non esiste un destinatario: aggiungerlo rende il messaggio non valido.
