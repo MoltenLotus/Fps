@@ -34,6 +34,98 @@ func test_tastiera() -> void:
 	await r.close()
 
 
+## Rilascio e ripressione tra due passi: la simulazione deve vedere entrambi.
+func test_ripressione_rapida() -> void:
+	var r := AppRig.new(tree)
+	await r.solo()
+	var pi := r.app.player_input
+	var press := func(on: bool, pad: bool) -> void:
+		if pad:
+			r.button(JOY_BUTTON_A, on)
+		else:
+			r.key(KEY_SPACE, on)
+	for pad: bool in [false, true]:
+		press.call(true, pad)
+		check(pi.sample().buttons == PlayerCmd.JUMP, "premuto")
+		press.call(false, pad)
+		press.call(true, pad)
+		check(pi.sample().buttons == 0, "prima il rilascio")
+		check(pi.sample().buttons == PlayerCmd.JUMP, "poi la nuova pressione")
+		check(pi.sample().buttons == PlayerCmd.JUMP, "che resta tenuta")
+		press.call(false, pad)
+		press.call(true, pad)
+		press.call(false, pad)
+		check(pi.sample().buttons == 0 and pi.sample().buttons == PlayerCmd.JUMP and pi.sample().buttons == 0, "rilascio, tocco breve, rilascio")
+	# Un secondo dispositivo che preme mentre il primo tiene non è una ripressione.
+	press.call(true, false)
+	pi.sample()
+	press.call(true, true)
+	check(pi.sample().buttons == PlayerCmd.JUMP, "tasto già tenuto dall'altro dispositivo")
+	press.call(false, true)
+	press.call(false, false)
+	pi.sample()
+	for fps: int in [60, 20]:
+		Engine.max_fps = fps
+		await r.frames(180)
+		r.key(KEY_SPACE, true)
+		await tree.create_timer(0.15).timeout
+		check(r.state().mode == M.AIR and not r.state().jet_on, "in salto a %d fps" % fps)
+		r.key(KEY_SPACE, false)
+		r.key(KEY_SPACE, true)
+		await r.frames(7)
+		check(r.state().jet_on, "jetpack acceso a %d fps" % fps)
+		r.key(KEY_SPACE, false)
+	Engine.max_fps = 0
+	await r.close()
+
+
+## R3, R5 e R2 con l'applicazione a 20 fotogrammi al secondo: stesse altezze e distanze.
+func test_pc_lento_altezze_e_distanze() -> void:
+	var r := AppRig.new(tree)
+	Engine.max_fps = 20
+	await r.solo()
+	var f0 := Engine.get_process_frames()
+	var p0 := Engine.get_physics_frames()
+	await r.frames(60)
+	between(float(Engine.get_physics_frames() - p0) / (Engine.get_process_frames() - f0), 2.5, 3.5, "passi per fotogramma: davvero 20 fps")
+	var y0 := r.state().pos.y
+	r.key(KEY_SPACE, true)
+	near(await _top(r, 60) - y0, 1.2, 0.1, "altezza del salto")
+	r.key(KEY_SPACE, false)
+	await r.frames(20)
+	r.key(KEY_SPACE, true)
+	await r.frames(20)
+	r.key(KEY_SPACE, false)
+	await r.frames(2)
+	r.key(KEY_SPACE, true)
+	between(await _top(r, 150) - y0, 4.6, 5.35, "altezza salto e jetpack")
+	r.key(KEY_SPACE, false)
+	await r.frames(20)
+	r.app.player_input.yaw = -PI * 0.5 if r.state().pos.x < 0.0 else PI * 0.5
+	for case: Array in [[[KEY_W], 5.0], [[KEY_W, KEY_SHIFT], 7.5]]:
+		for k: Key in case[0]:
+			r.key(k, true)
+		await r.frames(30)
+		var from := r.state().pos
+		p0 = Engine.get_physics_frames()
+		await r.frames(30)
+		near(from.distance_to(r.state().pos) / (Engine.get_physics_frames() - p0) * 60.0, case[1], case[1] * 0.05, "metri al secondo")
+		for k: Key in case[0]:
+			r.key(k, false)
+		await r.frames(20)
+	Engine.max_fps = 0
+	await r.close()
+
+
+## Quota massima nei prossimi passi.
+func _top(r: AppRig, n: int) -> float:
+	var top := -INF
+	for i in n:
+		await tree.physics_frame
+		top = maxf(top, r.state().pos.y)
+	return top
+
+
 func test_pad() -> void:
 	var r := AppRig.new(tree)
 	await r.solo()

@@ -14,6 +14,8 @@ var pitch := 0.0
 
 var _keys := {} ## azione -> true
 var _tapped := 0 ## Pulsanti premuti e rilasciati tra due passi: non vanno persi.
+var _last := 0 ## Pulsanti dell'ultimo comando.
+var _repressed := 0 ## Pulsanti rilasciati e ripremuti tra due passi: prima il rilascio, poi la pressione.
 var _pads := {} ## dispositivo -> {axes, buttons}
 var _pad_sprint := false
 
@@ -32,6 +34,7 @@ func release_all() -> void:
 	_keys.clear()
 	_pads.clear()
 	_tapped = 0
+	_repressed = 0
 	_pad_sprint = false
 
 
@@ -39,6 +42,7 @@ func release_all() -> void:
 func resume() -> void:
 	enabled = true
 	_tapped = 0
+	_repressed = 0
 	_keys.erase("jump")
 	for device: int in _pads:
 		_pads[device].buttons.clear()
@@ -66,8 +70,8 @@ func _input(event: InputEvent) -> void:
 		elif PAD_BUTTONS.has(event.button_index):
 			var action: String = PAD_BUTTONS[event.button_index]
 			if event.pressed:
+				_note_press(_bit(action))
 				pad.buttons[action] = true
-				_tapped |= _bit(action)
 			else:
 				pad.buttons.erase(action)
 	elif event is InputEventJoypadMotion:
@@ -79,10 +83,25 @@ func _input(event: InputEvent) -> void:
 
 func _set_action(action: String, pressed: bool) -> void:
 	if pressed:
+		_note_press(_bit(action))
 		_keys[action] = true
-		_tapped |= _bit(action)
 	else:
 		_keys.erase(action)
+
+
+## Da chiamare prima di registrare la nuova pressione.
+func _note_press(bit: int) -> void:
+	_repressed |= bit & _last & ~_held()
+	_tapped |= bit
+
+
+## Pulsanti tenuti adesso su un qualunque dispositivo.
+func _held() -> int:
+	var out := 0
+	for held: Dictionary in [_keys] + _pads.values().map(func(p: Dictionary) -> Dictionary: return p.buttons):
+		for action: String in held:
+			out |= _bit(action)
+	return out
 
 
 func _bit(action: String) -> int:
@@ -126,17 +145,18 @@ func _process(delta: float) -> void:
 func sample() -> PlayerCmd:
 	if not enabled:
 		_tapped = 0
+		_repressed = 0
+		_last = 0
 		_pad_sprint = false
 		return PlayerCmd.make(Vector2.ZERO, yaw, pitch, 0)
 	var move := Vector2(int(_keys.has("right")) - int(_keys.has("left")), int(_keys.has("up")) - int(_keys.has("down")))
 	var ls := stick(JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y)
 	if ls != Vector2.ZERO and move == Vector2.ZERO:
 		move = Vector2(ls.x, -ls.y)
-	var buttons := _tapped
-	_tapped = 0
-	for held: Dictionary in [_keys] + _pads.values().map(func(p: Dictionary) -> Dictionary: return p.buttons):
-		for action: String in held:
-			buttons |= _bit(action)
+	var buttons := (_tapped | _held()) & ~_repressed
+	_tapped = _repressed
+	_repressed = 0
+	_last = buttons
 	# Lo sprint del pad è un interruttore: si spegne da fermi, indietreggiando o abbassandosi.
 	if move.y <= 0.0 or buttons & PlayerCmd.CROUCH:
 		_pad_sprint = false
