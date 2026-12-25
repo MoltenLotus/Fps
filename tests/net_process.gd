@@ -1,0 +1,164 @@
+extends SceneTree
+## Processo di prova senza finestra:
+##   godot --headless -s tests/net_process.gd -- server|client|proxy chiave=valore ...
+## Scrive un registro di eventi JSON (una riga ciascuno) e, a richiesta, le tracce binarie.
+
+var role := ""
+var opt := {}
+var log_file: FileAccess
+var trace: FileAccess
+var server: GameServer
+var client: GameClient
+var driver: MixedDriver
+var ticks := 0
+var duration := 0
+var stop_after := 0
+var remotes := -1
+var was_ready := false
+var corr := Stats.new()
+var step_us := Stats.new()
+var relay: UdpRelay
+var abuse := false
+var abuse_seq := 0
+var cmd_log: CmdLog
+
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	role = args[0]
+	for a in args.slice(1):
+		opt[a.get_slice("=", 0)] = a.get_slice("=", 1)
+	log_file = FileAccess.open(opt.log, FileAccess.WRITE)
+	if opt.has("trace"):
+		trace = FileAccess.open(opt.trace, FileAccess.WRITE)
+	duration = roundi(float(opt.get("secs", "10")) * 60)
+	stop_after = roundi(float(opt.get("move", "0")) * 60)
+	Engine.max_fps = int(opt.get("fps", "60"))
+	match role:
+		"server":
+			var net := ENetServer.new()
+			var err := net.listen(int(opt.port), "127.0.0.1")
+			if err != OK:
+				emit("port_busy")
+				quit(3)
+				return
+			server = GameServer.new([net] as Array[Transport])
+			emit("listening")
+		"client":
+			var net := ENetClient.new()
+			net.open("127.0.0.1", int(opt.port))
+			client = GameClient.new(net)
+			client.hello_version = int(opt.get("version", str(Protocol.VERSION)))
+			client.corrected.connect(corr.add)
+			abuse = opt.has("abuse")
+			if opt.has("commands"):
+				cmd_log = CmdLog.load_from(opt.commands)
+			driver = MixedDriver.new(int(opt.get("seed", "1")))
+			emit("start")
+		"proxy":
+			Engine.max_fps = 1000
+			relay = UdpRelay.new(int(opt.port), int(opt.to), float(opt.rtt), float(opt.jitter), float(opt.loss))
+			emit("listening")
+
+
+func emit(ev: String, data := {}) -> void:
+	data.ev = ev
+	data.t = Time.get_unix_time_from_system()
+	log_file.store_line(JSON.stringify(data))
+	log_file.flush()
+
+
+func _process(_delta: float) -> bool:
+	if relay != null:
+		relay.pump()
+	return false
+
+
+func _physics_process(_delta: float) -> bool:
+	if server == null and client == null and relay == null:
+		return false
+	ticks += 1
+	if server != null:
+		_server_tick()
+	elif client != null:
+		_client_tick()
+	if ticks >= duration:
+		_finish()
+	return false
+
+
+func _server_tick() -> void:
+	var t0 := Time.get_ticks_usec()
+	server.tick()
+	step_us.add(Time.get_ticks_usec() - t0)
+	if server.players.size() != remotes:
+		remotes = server.players.size()
+		emit("players", {"n": remotes})
+	if trace != null:
+		for id: int in server.players:
+			_store(server.tick_count, id, server.players[id])
+
+
+func _client_tick() -> void:
+	var moving := stop_after == 0 or ticks < stop_after
+	var cmd := PlayerCmd.new()
+	if client.ready and moving:
+		cmd = cmd_log.at(client._seq) if cmd_log != null else driver.next(client.state)
+	client.tick(cmd)
+	if abuse and client.ready:
+		for i in 5:
+			client.transport.send(0, PackedByteArray([2, 255, 255, 255, 255, 255, 1, 2]), false)
+	if client.ready and not was_ready:
+		was_ready = true
+		emit("joined", {"id": client.id})
+	if client.status == GameClient.Status.ENDED:
+		emit("ended", {"reason": GameClient.End.keys()[client.end_reason]})
+		_finish()
+		return
+	if client.remote_ids().size() != remotes:
+		remotes = client.remote_ids().size()
+		emit("remotes", {"n": remotes})
+	if trace != null and client.ready:
+		var at := client.render_tick()
+		for id: int in client.remote_ids():
+			var v := client.remote_view(id, at)
+			trace.store_float(at)
+			trace.store_float(id)
+			trace.store_float(v.pos.x)
+			trace.store_float(v.pos.y)
+			trace.store_float(v.pos.z)
+		if stop_after > 0 and ticks == stop_after + 72 or ticks == duration - 5:
+			# Comandi di qualche istante fa: il server li ha già elaborati o li elaborerà subito.
+			for seq in range(client._seq - 12, client._seq - 6):
+				var s := client.predicted_at(seq)
+				if s != null:
+					emit("state", {"seq": seq, "id": client.id, "pos": [s.pos.x, s.pos.y, s.pos.z], "fuel": s.fuel})
+
+
+func _store(tick: int, id: int, p: GameServer.Player) -> void:
+	var s := p.state
+	trace.store_float(tick)
+	trace.store_float(id)
+	trace.store_float(s.pos.x)
+	trace.store_float(s.pos.y)
+	trace.store_float(s.pos.z)
+	trace.store_float(p.last_seq)
+	trace.store_float(s.fuel)
+
+
+func _finish() -> void:
+	var data := {"ticks": ticks, "memory_mb": OS.get_static_memory_usage() / 1048576.0}
+	if client != null:
+		data.merge({"corr95": corr.percentile(0.95) if corr.values.size() else 0.0, "corr_max": corr.top() if corr.values.size() else 0.0,
+				"samples": corr.values.size(), "modes": driver.modes, "pos": var_to_str(client.state.pos)})
+		if client.status != GameClient.Status.ENDED:
+			client.leave()
+	if server != null:
+		data.merge({"tick_ms": step_us.mean() / 1000.0, "kicked": server.kicked})
+		server.close()
+	if relay != null:
+		data.merge(relay.report())
+	emit("done", data)
+	if trace != null:
+		trace.close()
+	quit(0)

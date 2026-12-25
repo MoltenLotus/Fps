@@ -1,0 +1,140 @@
+class_name GameConfig
+extends RefCounted
+## Unico file con i valori regolabili [REG].
+## Il primo gruppo (SYNCED) viene imposto dal server ai client all'ingresso.
+
+# --- Corpo ---
+var radius := 0.4
+var stand_height := 1.8
+var crouch_height := 1.0
+var stand_eye := 1.65
+var crouch_eye := 0.85
+var step_height := 0.35
+var max_slope_deg := 45.0
+
+# --- Corsa ---
+var run_speed := 5.0
+var sprint_speed := 7.5
+var crouch_speed := 2.5
+var ground_accel := 40.0
+var sprint_angle_deg := 45.0
+var max_horizontal_speed := 12.0
+var max_fall_speed := 40.0
+
+# --- Salto e aria ---
+var gravity := 20.0
+var jump_speed := 6.93
+var coyote_time := 0.1
+var jump_buffer_time := 0.1
+var air_accel := 15.0
+var air_speed := 7.5
+
+# --- Scivolata ---
+var slide_min_speed := 6.5
+var slide_start_speed := 10.0
+var slide_end_speed := 5.0
+var slide_time := 0.8
+var slide_cooldown := 0.5
+
+# --- Jetpack (carburante 0..1) ---
+var jet_burn_time := 1.0
+var jet_target_speed := 4.0
+var jet_accel := 10.0
+var jet_ignition_cost := 0.1
+var jet_recharge_delay := 0.4
+var jet_recharge_time := 2.0
+
+# --- Corsa sui muri ---
+var wall_min_height := 0.5
+var wall_min_speed := 4.0
+var wall_max_tilt_deg := 10.0
+var wall_speed := 8.0
+var wall_time := 1.5
+var wall_level_time := 1.0
+var wall_slip_accel := 4.0
+var wall_max_runs := 3
+var wall_reach := 0.25
+var wall_jump_up := 6.0
+var wall_jump_out := 5.0
+var wall_coyote_time := 0.1
+
+# --- Regole di partita ---
+var kill_height := -10.0
+
+const SYNCED: Array[StringName] = [
+	&"radius", &"stand_height", &"crouch_height", &"stand_eye", &"crouch_eye", &"step_height",
+	&"max_slope_deg", &"run_speed", &"sprint_speed", &"crouch_speed", &"ground_accel",
+	&"sprint_angle_deg", &"max_horizontal_speed", &"max_fall_speed", &"gravity", &"jump_speed",
+	&"coyote_time", &"jump_buffer_time", &"air_accel", &"air_speed", &"slide_min_speed",
+	&"slide_start_speed", &"slide_end_speed", &"slide_time", &"slide_cooldown", &"jet_burn_time",
+	&"jet_target_speed", &"jet_accel", &"jet_ignition_cost", &"jet_recharge_delay",
+	&"jet_recharge_time", &"wall_min_height", &"wall_min_speed", &"wall_max_tilt_deg",
+	&"wall_speed", &"wall_time", &"wall_level_time", &"wall_slip_accel", &"wall_max_runs",
+	&"wall_reach", &"wall_jump_up", &"wall_jump_out", &"wall_coyote_time", &"kill_height",
+]
+
+# --- Rete ---
+const TICK_RATE := 60
+const DT := 1.0 / TICK_RATE
+const SNAPSHOT_EVERY := 2 ## Passi tra due aggiornamenti: 30 al secondo.
+const PORT := 24567
+const MAX_PLAYERS := 8
+const CONNECT_TIMEOUT := 4.5
+const HANDSHAKE_TIMEOUT := 3.0
+const LOST_TIMEOUT := 4.0 ## Silenzio dopo il quale l'altra parte è considerata caduta.
+const CMD_REDUNDANCY := 8
+const CMD_BUFFER := 2 ## Comandi tenuti in coda dal server contro la variazione di latenza.
+const CMD_BUFFER_MAX := 12
+const CMD_CREDIT_MAX := 15 ## Passi recuperabili dopo un ritardo (250 ms).
+const CMD_SILENCE_TICKS := 15 ## 250 ms senza comandi: considerati rilasciati.
+const INTERP_DELAY := 0.1
+const FLOOD_WINDOW := 0.5
+const FLOOD_PACKETS_PER_WINDOW := 45 ## 1,5 volte il ritmo normale.
+const FLOOD_INVALID_PER_WINDOW := 5
+const FLOOD_WINDOWS_TO_KICK := 4 ## 2 s di abuso continuo.
+
+# --- Visuale e comandi locali ---
+const PITCH_LIMIT_DEG := 89.0
+const FOV_HORIZONTAL_16_9 := 100.0
+const WALL_TILT_DEG := 10.0
+const WALL_TILT_TIME := 0.2
+const STICK_DEADZONE := 0.15
+const MOUSE_DEG_PER_PIXEL := 0.022
+const PAD_DEG_PER_SECOND := 90.0
+const SENS_MIN := 0.1
+const SENS_MAX := 10.0
+const MOUSE_SENS_DEFAULT := 3.0
+const PAD_SENS_DEFAULT := 2.0
+
+
+## Porta subito i valori alla precisione con cui viaggiano in rete: così server,
+## client e prove calcolano con numeri identici.
+func _init() -> void:
+	apply_floats(to_floats())
+
+
+static func ticks(seconds: float) -> int:
+	return roundi(seconds * TICK_RATE)
+
+
+func to_floats() -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	for key in SYNCED:
+		out.append(float(get(key)))
+	return out
+
+
+## Applica i valori ricevuti dal server. Rifiuta valori non finiti o fuori scala.
+func apply_floats(values: PackedFloat32Array) -> bool:
+	if values.size() != SYNCED.size():
+		return false
+	for v in values:
+		if not is_finite(v) or absf(v) > 1000.0:
+			return false
+	for i in SYNCED.size():
+		if typeof(get(SYNCED[i])) == TYPE_INT:
+			set(SYNCED[i], int(values[i]))
+		else:
+			set(SYNCED[i], values[i])
+	return radius > 0.05 and crouch_height >= radius * 2.0 and stand_height >= crouch_height \
+			and jet_burn_time > 0.01 and jet_recharge_time > 0.01 and slide_time > 0.01

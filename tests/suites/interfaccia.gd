@@ -1,0 +1,214 @@
+extends TestSuite
+## R10, R11, R13 lato menu, R1 campo visivo e R6 inclinazione della visuale.
+
+const PATH := "user://prova_impostazioni.json"
+
+
+func test_menu_solo_pad() -> void:
+	var r := AppRig.new(tree)
+	await tree.process_frame
+	var seen := []
+	for i in 5:
+		seen.append(r.focused())
+		await r.tap(JOY_BUTTON_DPAD_DOWN)
+	check(seen == ["Gioca da solo", "Ospita", "Entra", "Impostazioni", "Esci"], "voci raggiunte con la croce: %s" % [seen])
+	r.app.menu.show_main()
+	await r.frames(2)
+	await r.tap(JOY_BUTTON_DPAD_DOWN)
+	await r.tap(JOY_BUTTON_A)
+	check(r.app.menu.screen == "host", "A conferma: Ospita")
+	check(r.focused() == "Avvia partita", "fuoco sul pulsante")
+	await r.tap(JOY_BUTTON_B)
+	check(r.app.menu.screen == "main", "B torna indietro")
+	for i in 2:
+		await r.tap(JOY_BUTTON_DPAD_DOWN)
+	await r.tap(JOY_BUTTON_A)
+	check(r.app.menu.screen == "join", "Entra")
+	await r.tap(JOY_BUTTON_DPAD_DOWN)
+	check(r.focused() == "Entra", "dal campo IP al pulsante con la croce (%s)" % r.focused())
+	await r.tap(JOY_BUTTON_DPAD_DOWN)
+	await r.tap(JOY_BUTTON_A)
+	check(r.app.menu.screen == "main", "Indietro")
+	for i in 3:
+		await r.tap(JOY_BUTTON_DPAD_DOWN)
+	await r.tap(JOY_BUTTON_A)
+	check(r.app.menu.screen == "settings", "Impostazioni")
+	var before := r.app.settings.mouse_sens
+	await r.tap(JOY_BUTTON_DPAD_RIGHT)
+	near(r.app.settings.mouse_sens, before + 0.1, 0.001, "cursore con la croce")
+	await r.tap(JOY_BUTTON_B)
+	await r.tap(JOY_BUTTON_A)
+	await r.frames(5)
+	check(r.app.view != null and r.app.menu.screen == "", "Gioca da solo parte con il pad")
+	await r.tap(JOY_BUTTON_START)
+	check(r.focused() == "Riprendi", "pausa: fuoco su Riprendi")
+	for i in 2:
+		await r.tap(JOY_BUTTON_DPAD_DOWN)
+	await r.tap(JOY_BUTTON_A)
+	check(r.app.session == null and r.app.menu.screen == "main", "Torna al menu")
+	await r.close()
+
+
+func test_menu_tastiera() -> void:
+	var r := AppRig.new(tree)
+	await tree.process_frame
+	for i in 3:
+		await r.tap_key(KEY_DOWN)
+	await r.tap_key(KEY_ENTER)
+	check(r.app.menu.screen == "settings", "frecce e Invio")
+	await r.tap_key(KEY_ESCAPE)
+	check(r.app.menu.screen == "main", "Esc torna indietro")
+	await r.close()
+
+
+func test_impostazioni_salvate() -> void:
+	DirAccess.remove_absolute(PATH)
+	var s := Settings.new()
+	s.path = PATH
+	s.load_file()
+	check(s.mouse_sens == GameConfig.MOUSE_SENS_DEFAULT and s.pad_sens == GameConfig.PAD_SENS_DEFAULT, "file mancante: predefiniti")
+	s.mouse_sens = 7.3
+	s.pad_sens = 0.4
+	s.save_file()
+	var t := Settings.new()
+	t.path = PATH
+	t.load_file()
+	near(t.mouse_sens, 7.3, 1e-6, "mouse salvata")
+	near(t.pad_sens, 0.4, 1e-6, "pad salvata")
+	for bad: String in ["", "{", "[1,2]", "null", "{\"sensibilita_mouse\": \"ciao\", \"sensibilita_pad\": null}", "\u0001\u0002{{"]:
+		var f := FileAccess.open(PATH, FileAccess.WRITE)
+		f.store_string(bad)
+		f.close()
+		var u := Settings.new()
+		u.path = PATH
+		u.load_file()
+		check(u.mouse_sens == GameConfig.MOUSE_SENS_DEFAULT and u.pad_sens == GameConfig.PAD_SENS_DEFAULT, "file rovinato: predefiniti (%s)" % bad)
+	var f2 := FileAccess.open(PATH, FileAccess.WRITE)
+	f2.store_string("{\"sensibilita_mouse\": 1e300, \"sensibilita_pad\": -5}")
+	f2.close()
+	var v := Settings.new()
+	v.path = PATH
+	v.load_file()
+	check(v.mouse_sens == 10.0 and v.pad_sens == 0.1, "valori riportati tra 0,1 e 10")
+	DirAccess.remove_absolute(PATH)
+
+
+func test_ip_non_valido() -> void:
+	var r := AppRig.new(tree)
+	r.app.menu.show_join()
+	for ip: String in ["", "ciao", "300.1.1.1", "1.2.3", "0.0.0.0", "192.168.1.1:80"]:
+		r.app.menu._ip.text = ip
+		r.app.menu._try_join()
+		check(r.app.session == null and r.app.menu._error.text.contains("non valido"), "messaggio immediato per '%s'" % ip)
+	await r.close()
+
+
+func test_host_irraggiungibile() -> void:
+	var r := AppRig.new(tree)
+	var t0 := Time.get_ticks_msec()
+	r.app.join_game("127.0.0.1", Procs.free_port())
+	check(r.app.menu.screen == "connecting", "schermata di attesa")
+	while r.app.session != null and Time.get_ticks_msec() - t0 < 8000:
+		await tree.physics_frame
+	check(Time.get_ticks_msec() - t0 < 5000, "messaggio entro 5 s (%d ms)" % (Time.get_ticks_msec() - t0))
+	check(r.app.menu.screen == "message", "messaggio mostrato")
+	await r.tap(JOY_BUTTON_A)
+	check(r.app.menu.screen == "main", "ritorno al menu")
+	await r.close()
+
+
+func test_ospita_ed_entra() -> void:
+	var port := Procs.free_port()
+	var host := AppRig.new(tree)
+	host.app.menu.show_host()
+	var shown := ""
+	for l in host.app.menu.find_children("*", "Label", true, false):
+		shown += l.text + "\n"
+	check(shown.contains(str(GameConfig.PORT)) and shown.contains("router"), "porta e limite del router nel menu")
+	for a in Menu.local_addresses():
+		check(shown.contains(a), "indirizzo %s mostrato" % a)
+	host.app.host_game(port)
+	while host.app.view == null:
+		await tree.physics_frame
+	var busy := AppRig.new(tree)
+	busy.app.host_game(port)
+	check(busy.app.menu.screen == "message" and busy.app.session == null, "porta occupata: messaggio")
+	busy.app.join_game("127.0.0.1", port)
+	var t0 := Time.get_ticks_msec()
+	while busy.app.view == null and Time.get_ticks_msec() - t0 < 5000:
+		await tree.physics_frame
+	check(Time.get_ticks_msec() - t0 < 3000, "in partita entro 3 s")
+	await host.frames(30)
+	check(host.app.view._avatars.size() == 1 and busy.app.view._avatars.size() == 1, "ognuno vede l'altro")
+	host.app.stop_game()
+	await host.frames(10)
+	check(busy.app.session == null and busy.app.menu.screen == "message", "host uscito: l'altro torna al menu con un messaggio")
+	await host.close()
+	await busy.close()
+
+
+func test_hud() -> void:
+	var r := AppRig.new(tree)
+	await r.solo()
+	r.key(KEY_W, true)
+	r.key(KEY_SHIFT, true)
+	for i in 90:
+		if i in [20, 26]:
+			r.key(KEY_SPACE, true)
+		if i in [22]:
+			r.key(KEY_SPACE, false)
+		await tree.process_frame
+		r.app.hud.refresh()
+		check(r.app.hud.fuel_shown == r.state().fuel, "carburante uguale alla simulazione")
+		check(r.app.hud.speed_text == "%.1f" % r.state().horizontal_speed(), "velocità uguale alla simulazione")
+	for k: Key in [KEY_W, KEY_SHIFT, KEY_SPACE]:
+		r.key(k, false)
+	await r.close()
+
+
+func test_visuale() -> void:
+	var vfov := deg_to_rad(GameView.vertical_fov())
+	near(rad_to_deg(2.0 * atan(tan(vfov * 0.5) * 16.0 / 9.0)), 100.0, 0.01, "campo orizzontale in 16:9")
+	var r := AppRig.new(tree)
+	await r.solo()
+	var s := PlayerState.new()
+	s.mode = PlayerState.Mode.WALL
+	r.app.player_input.yaw = 0.0
+	s.wall_n = Vector3.RIGHT
+	near(rad_to_deg(r.app.view.target_roll(s)), -10.0, 0.01, "muro a sinistra: inclina a destra")
+	s.wall_n = Vector3.LEFT
+	near(rad_to_deg(r.app.view.target_roll(s)), 10.0, 0.01, "muro a destra: inclina a sinistra")
+	r.app.view._roll = deg_to_rad(10.0)
+	for i in 12:
+		r.app.view._update_camera(1.0 / 60.0, 1.0)
+	near(r.app.view._roll, 0.0, 0.001, "dritta dopo 0,2 s")
+	await r.close()
+
+
+func test_sagoma_remota() -> void:
+	var link := MemoryLink.new()
+	var server := GameServer.new([link] as Array[Transport])
+	var a := GameClient.new(link.connect_client())
+	var b := GameClient.new(link.connect_client())
+	var d := MixedDriver.new(8)
+	var seen := {}
+	var avatar := RemoteAvatar.new(2)
+	tree.root.add_child(avatar)
+	for i in 1500:
+		a.tick(PlayerCmd.new())
+		b.tick(d.next(b.state) if b.ready else PlayerCmd.new())
+		server.tick()
+		for id in a.remote_ids():
+			var v := a.remote_view(id, a.render_tick())
+			seen[v.mode] = true
+			if v.jet_on:
+				seen["jet"] = true
+			if v.mode == PlayerState.Mode.WALL:
+				check(v.wall_side != 0, "lato del muro noto")
+			avatar.apply(v, 1.0 / 60.0)
+			check(avatar._flames[0].visible == v.jet_on, "fiamma del jetpack")
+	check(seen.size() == 5, "stati visibili: %s" % seen)
+	avatar.queue_free()
+	a.leave()
+	b.leave()
+	server.close()
