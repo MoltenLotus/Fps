@@ -27,12 +27,28 @@ func test_r15_cinque_minuti() -> void:
 	_check_rest(q)
 
 
-## Fermati i comandi, dopo 1 s (e a fine prova) lo stato di uno stesso comando coincide.
+## Comandi rilasciati: (a) da 1 s in poi stesso stato a parità di comando elaborato;
+## (b) entro 5 s client e server sono fermi e pieni nello stesso punto, e ci restano.
 func _check_rest(q: Dictionary) -> void:
 	for i in 4:
 		var compared := 0
 		for s: Dictionary in q.states[i]:
 			if s.has("server_diff"):
 				compared += 1
-				check(s.server_diff <= 0.01 and s.fuel_diff <= 0.01, "client %d fermo: scarto %.4f m, carburante %.3f" % [i, s.server_diff, s.fuel_diff])
-		check(compared >= 6, "client %d: confronti con il server %d" % [i, compared])
+				if not check(s.server_diff <= 0.01 and s.fuel_diff <= 0.01, "client %d (a): scarto %.4f m, carburante %.3f" % [i, s.server_diff, s.fuel_diff]):
+					break
+		check(compared >= 200, "client %d (a): confronti con il server %d" % [i, compared])
+		if not check(q.released[i].size() == 1 and not q.states[i].is_empty(), "client %d: rilascio registrato" % i):
+			continue
+		var id: float = q.states[i][0].id
+		var mine: Dictionary = q.rests[i][-1] if q.rests[i].size() else {}
+		var theirs: Array = q.server_rests.filter(func(e: Dictionary) -> bool: return e.id == id)
+		# L'ultimo passaggio registrato è a riposo: nessuno dei due è più ripartito.
+		if not check(mine.get("on", false) and theirs.size() > 0 and theirs[-1].on, "client %d (b): entrambi a riposo fino alla fine" % i):
+			continue
+		var took: float = maxf(mine.t, theirs[-1].t) - q.released[i][0].t
+		check(took <= 5.0, "client %d (b): riposo dopo %.2f s" % [i, took])
+		var a := Vector3(mine.pos[0], mine.pos[1], mine.pos[2])
+		var b := Vector3(theirs[-1].pos[0], theirs[-1].pos[1], theirs[-1].pos[2])
+		check(a.distance_to(b) <= 0.01, "client %d (b): scarto a riposo %.4f m" % [i, a.distance_to(b)])
+		note("client %d: riposo dopo %.2f s, %d confronti, passi imposti %s" % [i, took, compared, q.server.imposed.get(str(int(id)))])

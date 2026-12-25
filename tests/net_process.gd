@@ -21,6 +21,8 @@ var relay: UdpRelay
 var abuse := false
 var abuse_seq := 0
 var cmd_log: CmdLog
+var imposed := {} ## id -> passi eseguiti dal server senza comando
+var resting := {} ## id -> fermo a terra e pieno
 
 
 func _initialize() -> void:
@@ -91,12 +93,15 @@ func _server_tick() -> void:
 	var t0 := Time.get_ticks_usec()
 	server.tick()
 	step_us.add(Time.get_ticks_usec() - t0)
+	for id: int in server.players:
+		imposed[id] = server.players[id].imposed_total
 	if server.players.size() != remotes:
 		remotes = server.players.size()
 		emit("players", {"n": remotes})
 	if trace != null:
 		for id: int in server.players:
 			_store(server.tick_count, id, server.players[id])
+			_emit_rest(id, server.players[id].state)
 
 
 func _client_tick() -> void:
@@ -127,12 +132,26 @@ func _client_tick() -> void:
 			trace.store_float(v.pos.x)
 			trace.store_float(v.pos.y)
 			trace.store_float(v.pos.z)
-		if stop_after > 0 and ticks == stop_after + 72 or ticks == duration - 5:
-			# Comandi di qualche istante fa: il server li ha già elaborati o li elaborerà subito.
-			for seq in range(client._seq - 12, client._seq - 6):
-				var s := client.predicted_at(seq)
-				if s != null:
-					emit("state", {"seq": seq, "id": client.id, "pos": [s.pos.x, s.pos.y, s.pos.z], "fuel": s.fuel})
+	if trace != null and client.ready and stop_after > 0 and ticks >= stop_after:
+		_trace_rest()
+
+
+## Dopo il rilascio: stato previsto per ogni comando (da 1 s in poi) e passaggi a riposo.
+func _trace_rest() -> void:
+	if ticks == stop_after:
+		emit("released")
+	_emit_rest(client.id, client.state)
+	var seq := client._seq - 6 # Il server lo ha già elaborato o lo elaborerà subito.
+	var s := client.predicted_at(seq)
+	if ticks >= stop_after + 66 and s != null:
+		emit("state", {"seq": seq, "id": client.id, "pos": [s.pos.x, s.pos.y, s.pos.z], "fuel": s.fuel})
+
+
+## Segnala quando un giocatore si ferma a terra con carburante pieno, e quando riparte.
+func _emit_rest(id: int, s: PlayerState) -> void:
+	if s.at_rest() != resting.get(id, false):
+		resting[id] = s.at_rest()
+		emit("rest", {"id": id, "on": s.at_rest(), "pos": [s.pos.x, s.pos.y, s.pos.z]})
 
 
 func _store(tick: int, id: int, p: GameServer.Player) -> void:
@@ -154,7 +173,7 @@ func _finish() -> void:
 		if client.status != GameClient.Status.ENDED:
 			client.leave()
 	if server != null:
-		data.merge({"tick_ms": step_us.mean() / 1000.0, "kicked": server.kicked})
+		data.merge({"tick_ms": step_us.mean() / 1000.0, "kicked": server.kicked, "imposed": imposed})
 		server.close()
 	if relay != null:
 		data.merge(relay.report())

@@ -13,14 +13,17 @@ static func run(suite: TestSuite, secs: float, rtt: float, jitter: float, loss: 
 	await p.wait("proxy", "listening", 10)
 	for i in 4:
 		p.start("c%d" % i, "client", ["port=%d" % via, "secs=%f" % (secs + 6), "move=%f" % secs, "seed=%d" % (40 + i), "trace=%s/c%d.bin" % [p.dir, i]])
-	var out := {"clients": [], "states": [], "remote": Stats.new(), "dir": p.dir}
+	var out := {"clients": [], "states": [], "released": [], "rests": [], "remote": Stats.new(), "dir": p.dir}
 	for i in 4:
 		var done: Variant = await p.wait("c%d" % i, "done", secs + 40)
 		out.clients.append(done)
 		out.states.append(p.events("c%d" % i, "state"))
+		out.released.append(p.events("c%d" % i, "released"))
+		out.rests.append(p.events("c%d" % i, "rest"))
 		suite.check(p.events("c%d" % i, "ended").is_empty(), "client %d mai scollegato" % i)
 	out.proxy = await p.wait("proxy", "done", 30)
 	out.server = await p.wait("server", "done", 40)
+	out.server_rests = p.events("server", "rest")
 	var errs := p.script_errors()
 	suite.check(errs.is_empty(), "errori nei processi: %s" % "\n".join(errs))
 	p.stop_all()
