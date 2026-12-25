@@ -76,6 +76,22 @@ func test_r1_visuale() -> void:
 	near(cfg.stand_eye, 1.65, 1e-6, "occhi")
 
 
+## Le misure del corpo valgono contro la geometria, non solo nella configurazione.
+func test_r1_misure_del_corpo() -> void:
+	var cfg := GameConfig.new()
+	near(cfg.radius, 0.4, 1e-6, "raggio")
+	near(cfg.crouch_height, 1.0, 1e-6, "altezza abbassato")
+	for case: Array in [[1.03, C, true], [0.97, C, false], [1.83, 0, true], [1.77, 0, false]]:
+		var r := SimRig.new([ArenaData.box("t", Vector3(-3, case[0], -8), Vector3(3, case[0] + 1.0, -3))])
+		r.run(240, F, case[1])
+		check((r.s.pos.z < -8.5) == case[2], "luce %.2f m, tasti %d: passa %s (z=%.2f)" % [case[0], case[1], not case[2], r.s.pos.z])
+	for case: Array in [[0.83, true], [0.77, false]]:
+		var half: float = case[0] * 0.5
+		var r := SimRig.new([ArenaData.box("a", Vector3(-4, 0, -8), Vector3(-half, 4, -3)), ArenaData.box("b", Vector3(half, 0, -8), Vector3(4, 4, -3))])
+		r.run(240, F)
+		check((r.s.pos.z < -8.5) == case[1], "varco largo %.2f m (z=%.2f)" % [case[0], r.s.pos.z])
+
+
 func test_r2_velocita() -> void:
 	for case: Array in [[0, 5.0], [S, 7.5], [C, 2.5]]:
 		for dir: Vector2 in [Vector2(0, 1), Vector2(1, 1), Vector2(-1, 1)]:
@@ -224,6 +240,12 @@ func test_r4_condizioni() -> void:
 	r2.run(5, F, S)
 	r2.step(F, S | C)
 	check(r2.s.mode == M.GROUND, "sotto 6,5 m/s non parte")
+	for case: Array in [[6.4, false], [6.6, true]]:
+		var q := SimRig.new()
+		q.run(60, F, S)
+		q.s.vel = Vector3(0, 0, -case[0])
+		q.step(F, S | C)
+		check((q.s.mode == M.SLIDE) == case[1], "scivolata a %.1f m/s" % case[0])
 	var r3 := SimRig.new()
 	r3.run(60, F, S)
 	r3.run(12, F, S | C)
@@ -440,11 +462,23 @@ func test_r6_condizioni() -> void:
 	r3.run(20, F, S)
 	r3.step(F, J)
 	check(not r3.until(func() -> bool: return r3.s.mode == M.WALL, 38), "senza avanti nessun aggancio")
-	var r4 := SimRig.new([wall_left()])
-	r4.run(20, Vector2(0, 0.7))
-	r4.step(Vector2(0, 0.7), J)
-	check(not r4.until(func() -> bool: return r4.s.mode == M.WALL, 3, Vector2(0, 0.7)), "sotto 4 m/s nessun aggancio")
-	for tilt: float in [9.0, -9.0, 14.0, -14.0]:
+	# In aria, ben oltre 0,5 m da terra, accanto alla parete: decide solo la velocità.
+	for case: Array in [[3.85, false], [4.15, true]]:
+		var r4 := SimRig.new([wall_left()], Vector3(0, 6, 0))
+		r4.s.mode = M.AIR
+		r4.s.vel = Vector3(0, 0, -case[0])
+		var hooked := r4.until(func() -> bool: return r4.s.mode == M.WALL, 5, Vector2(0, 0.2))
+		check(r4.s.pos.y > 5.0, "lontano da terra")
+		check(hooked == case[1], "aggancio a %.2f m/s lungo il muro: %s" % [case[0], hooked])
+	# E la quota: stessa velocità, piedi sotto e sopra 0,5 m.
+	for case: Array in [[0.42, false], [0.62, true]]:
+		var r6 := SimRig.new([wall_left()])
+		r6.s.pos.y = case[0]
+		r6.s.mode = M.AIR
+		r6.s.vel = Vector3(0, 0.5, -7)
+		r6.step(F, S)
+		check((r6.s.mode == M.WALL) == case[1], "aggancio con i piedi a %.2f m" % case[0])
+	for tilt: float in [9.0, -9.0, 12.0, -12.0]:
 		var w := {"kind": "w", "pos": Vector3(-1.6, 0, -25), "size": Vector3(1, 30, 60), "rot": Vector3(0, 0, deg_to_rad(tilt))}
 		var r5 := SimRig.new([w], Vector3(0, 0.01, 0))
 		r5.run(20, F, S)

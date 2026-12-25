@@ -5,6 +5,7 @@ extends RefCounted
 var tree: SceneTree
 var failures: Array[String] = []
 var notes: Array[String] = []
+var skipped := "" ## Motivo per cui la prova non si è potuta eseguire.
 
 
 func check(ok: bool, message: String) -> bool:
@@ -26,6 +27,11 @@ func spec(actual: float, expected: float, what: String) -> bool:
 func between(actual: float, low: float, high: float, what: String) -> bool:
 	return check(actual >= low and actual <= high,
 			"%s: atteso tra %.4f e %.4f, ottenuto %.4f" % [what, low, high, actual])
+
+
+## La prova non si può eseguire qui: non conta come passata.
+func skip(reason: String) -> void:
+	skipped = reason
 
 
 func note(text: String) -> void:

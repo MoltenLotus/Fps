@@ -35,7 +35,7 @@ func test_memoria_statica() -> void:
 func test_pacchetto_windows() -> void:
 	var path := ProjectSettings.globalize_path("res://build/windows/ProgettoFPS.exe")
 	if not FileAccess.file_exists(path):
-		note("NON VERIFICATO: pacchetto assente, eseguire prima ./build_windows.sh")
+		skip("pacchetto Windows assente, eseguire prima ./build_windows.sh")
 		return
 	var mb := FileAccess.open(path, FileAccess.READ).get_length() / 1048576.0
 	check(mb < 200.0, "pacchetto %.0f MB" % mb)

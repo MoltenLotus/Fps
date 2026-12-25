@@ -99,36 +99,58 @@ func test_vuoto_con_muro() -> void:
 	note("vuoto superato: %.1f m percorsi dal bordo" % (r.s.pos.x + 20.0))
 
 
-## Senza muro il vuoto non si supera: si cerca la migliore combinazione possibile.
+## Senza muro il vuoto non si supera: ricerca casuale con raffinamento su stacco,
+## scivolata, ritardo del salto e cadenza del jetpack. Limite dei requisiti: 27 m.
 func test_vuoto_senza_muro() -> void:
-	var best := -INF
 	var rig := SimRig.arena(Vector3(-28, 4.01, -15.5))
-	for edge: float in [-22.0, -21.0, -20.4, -20.1]:
-		for slide: bool in [false, true]:
-			for wait: int in [0, 3, 6]: # Salto ritardato dopo il bordo.
-				for on: int in [2, 4, 7, 10, 20, 61]:
-					for off: int in [2, 5, 9, 14, 20]:
-						for first: int in [8, 24, 40, 55]:
-							if on == 61 and off != 2:
-								continue
-							rig.place(Vector3(-28.9, 4.01, -15.5))
-							rig.face(Vector3.RIGHT)
-							rig.until(func() -> bool: return rig.s.pos.x > edge - (1.5 if slide else 0.0), 200, F, S)
-							var b := S | (C if slide else 0)
-							rig.step(F, b)
-							rig.until(func() -> bool: return rig.s.pos.x > edge, 60, F, b)
-							for k in wait:
-								rig.step(F, b)
-							rig.step(F, S | J)
-							for i in 260:
-								rig.step(F, S | (J if i >= first and (i - first) % (on + off) < on else 0))
-								if rig.grounded() or rig.s.pos.y < 3.5:
-									break
-							if rig.s.pos.y >= 3.5 and rig.s.pos.x < 7.0:
-								continue
-							best = maxf(best, rig.s.pos.x)
-	check(best < 7.6, "senza muro non si arriva (x massima %.2f, bordo a 8)" % best)
-	note("senza muro: massimo %.2f m dei 28 (x=%.2f)" % [best + 20.0, best])
+	var rng := RandomNumberGenerator.new()
+	var top := -INF
+	var tries := 0
+	# Un giro parte dalla sequenza migliore trovata finora, gli altri da zero.
+	for start: Array in [[-19.6457, 4, 0.2842, 12, 10, 5], [], []]:
+		rng.seed = tries + 3
+		var best_p := start
+		var best := _gap_reach(rig, start) if start else -INF
+		for k in 1500:
+			var p: Array
+			if start.is_empty() and k < 600:
+				p = [rng.randf_range(-22, -19.7), rng.randi_range(0, 6), rng.randf_range(0.0, 3.0), rng.randi_range(4, 60), rng.randi_range(1, 60), rng.randi_range(1, 25)]
+			else:
+				p = [clampf(best_p[0] + rng.randfn() * 0.1, -22, -19.6), clampi(best_p[1] + rng.randi_range(-1, 1), 0, 6),
+						maxf(best_p[2] + rng.randfn() * 0.2, 0.0), clampi(best_p[3] + rng.randi_range(-3, 3), 3, 80),
+						clampi(best_p[4] + rng.randi_range(-2, 2), 1, 60), clampi(best_p[5] + rng.randi_range(-2, 2), 1, 40)]
+			var x := _gap_reach(rig, p)
+			tries += 1
+			if x > best:
+				best = x
+				best_p = p
+		top = maxf(top, best)
+	between(top + 20.0, 26.5, 27.0, "metri dal bordo senza muro")
+	note("senza muro: massimo %.2f m dei 28 in %d tentativi" % [top + 20.0, tries])
+
+
+## Punto più lontano raggiunto a quota di piattaforma. `p`: stacco, ritardo del salto,
+## lunghezza della scivolata (0 = nessuna), prima accensione, passi acceso, passi spento.
+func _gap_reach(rig: SimRig, p: Array) -> float:
+	rig.place(Vector3(-29.5, 4.01, -15.5))
+	rig.face(Vector3.RIGHT)
+	var b := S
+	if p[2] > 0.05:
+		rig.until(func() -> bool: return rig.s.pos.x > p[0] - p[2], 200, F, S)
+		b = S | C
+	rig.until(func() -> bool: return rig.s.pos.x > p[0], 200, F, b)
+	rig.run(p[1], F, b)
+	rig.step(F, S | J)
+	var best := -INF
+	for i in 330:
+		rig.step(F, S | (J if i >= p[3] and (i - p[3]) % (p[4] + p[5]) < p[4] else 0))
+		if rig.s.wall_runs > 0:
+			return -INF
+		if rig.s.pos.y >= 3.9:
+			best = maxf(best, rig.s.pos.x)
+		if rig.grounded() or rig.s.pos.y < 3.9 and rig.s.vel.y < 0.0 and rig.s.fuel < 0.1 and not rig.s.jet_on:
+			break
+	return best
 
 
 func test_passaggio_basso() -> void:
