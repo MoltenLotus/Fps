@@ -26,7 +26,7 @@ Da case diverse può servire aprire la porta **UDP 24567** sul router di chi osp
 Limiti noti:
 - Si usano solo indirizzi IPv4.
 - Se il gioco di chi ospita resta bloccato per più di 4,5 s, gli altri tornano al menu con "Connessione persa". Su Windows potrebbe succedere trascinando a lungo la finestra dell'host: non è stato ancora provato su un PC reale. Il limite non si può alzare molto, perché un host caduto va riconosciuto entro 5 s.
-- Chi gioca su un PC che non regge 60 passi al secondo perde qualche comando: oltre 250 ms di ritardo il server prosegue da solo con i comandi rilasciati.
+- Dopo uno scatto il gioco recupera da solo il tempo perso, un passo ogni 10. Se un PC non regge a lungo 60 passi al secondo il recupero non basta: oltre 250 ms di ritardo il server prosegue da solo con i comandi rilasciati.
 
 ## Prove
 ```
@@ -35,7 +35,7 @@ Limiti noti:
 ./run_tests.sh rapida     # senza le due prove di rete lunghe: circa 1 minuto
 ./run_tests.sh movimento  # una o più suite; "movimento:r5" filtra per nome
 ```
-Codice di uscita: 0 se tutto passa, 1 se qualcosa fallisce, 3 se qualche prova non si è potuta eseguire (compare come `SALTATA` e l'esito è `INCOMPLETO`). Suite: `movimento`, `arena`, `comandi`, `interfaccia`, `rete` (tempo simulato), `processi` (processi separati), `prestazioni`, `qualita` (R15, 5 minuti reali), `resistenza` (200 ms e 5%, 1 minuto). Servono Linux e Godot 4.8, indicato con la variabile `GODOT` se non è nel PATH.
+Codice di uscita: 0 se tutto passa, 1 se qualcosa fallisce, 3 se qualche prova non si è potuta eseguire (compare come `SALTATA` e l'esito è `INCOMPLETO`). Suite: `movimento`, `arena`, `comandi`, `interfaccia`, `rete` (tempo simulato), `processi` (processi separati), `prestazioni`, `qualita` (R15, 5 minuti reali), `resistenza` (200 ms e 5%, 1 minuto). La prova del pacchetto estrae i dati dall'eseguibile e li fa girare con il motore Linux di distribuzione (`linux_release.x86_64`, nei modelli di esportazione di Godot); se manca, o se l'eseguibile è assente o più vecchio dei sorgenti, risulta non eseguita. Servono Linux e Godot 4.8, indicato con la variabile `GODOT` se non è nel PATH.
 
 Schermate per il controllo visivo:
 ```

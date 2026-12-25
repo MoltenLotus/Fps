@@ -33,30 +33,63 @@ func test_memoria_statica() -> void:
 
 
 func test_pacchetto_windows() -> void:
-	var path := ProjectSettings.globalize_path("res://build/windows/ProgettoFPS.exe")
-	if not FileAccess.file_exists(path):
-		skip("pacchetto Windows assente, eseguire prima ./build_windows.sh")
+	if not _package_available():
 		return
-	var mb := FileAccess.open(path, FileAccess.READ).get_length() / 1048576.0
+	var mb := FileAccess.open(Package.EXE, FileAccess.READ).get_length() / 1048576.0
 	check(mb < 200.0, "pacchetto %.0f MB" % mb)
 	note("ProgettoFPS.exe: %.0f MB" % mb)
-	# L'eseguibile non può girare su Linux, ma i dati che contiene sì: si ospita con quelli.
-	var pid := OS.create_process(OS.get_executable_path(), ["--headless", "--no-header", "--main-pck", path, "--", "--ospita"])
-	var c: GameClient = null
-	var t0 := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t0 < 12000 and (c == null or not c.ready):
-		if c == null or c.status == GameClient.Status.ENDED:
-			var net := ENetClient.new()
-			net.open("127.0.0.1", GameConfig.PORT)
-			c = GameClient.new(net)
-		c.tick(PlayerCmd.new())
-		await tree.physics_frame
-	for i in 60:
-		c.tick(PlayerCmd.make(Vector2(0, 1), 0.0, 0.0, 0))
-		await tree.physics_frame
-	check(c.ready and c.remote_ids().size() == 1 and c.state.horizontal_speed() > 4.0, "si entra in una partita ospitata dal pacchetto")
-	c.leave()
-	OS.kill(pid)
+	var problem := Package.check_digest(Package.EXE)
+	check(problem == "", "impronta: " + problem)
+	problem = await Package.play(tree, Package.EXE)
+	check(problem == "", "partita ospitata dai dati estratti dall'eseguibile: " + problem)
+
+
+## La prova qui sopra deve accorgersi di un eseguibile rovinato o vecchio.
+func test_pacchetto_rovinato_respinto() -> void:
+	if not _package_available():
+		return
+	var whole := FileAccess.get_file_as_bytes(Package.EXE)
+	var pck := whole.size() - 12 - whole.decode_u64(whole.size() - 12)
+	var path := "/tmp/pacchetto_rovinato_%d.exe" % OS.get_process_id()
+	for what: String in ["intatto", "troncato", "dati azzerati", "un byte del motore"]:
+		var bad := whole.duplicate()
+		match what:
+			"troncato":
+				bad.resize(whole.size() - 1000)
+			"dati azzerati":
+				# L'intestazione resta valida: solo eseguendo i dati si vede che non funzionano.
+				for i in range(pck + 200, whole.size() - 12):
+					bad[i] = 0
+			"un byte del motore":
+				bad[5000000] ^= 0xFF
+		var f := FileAccess.open(path, FileAccess.WRITE)
+		f.store_buffer(bad)
+		f.close()
+		if what == "intatto":
+			check(Package.check_digest(path) == "" and await Package.play(tree, path) == "", "la copia intatta passa")
+			continue
+		check(Package.check_digest(path) != "", "%s: impronta diversa" % what)
+		if what != "un byte del motore":
+			check(await Package.play(tree, path) != "", "%s: la partita non parte" % what)
+	DirAccess.remove_absolute(path)
+	# Una cartella con un sorgente scritto adesso: l'eseguibile risulta più vecchio.
+	var dir := "/tmp/sorgenti_fps_%d" % OS.get_process_id()
+	DirAccess.make_dir_recursive_absolute(dir + "/sim")
+	FileAccess.open(dir + "/sim/nuovo.gd", FileAccess.WRITE).close()
+	check(Package.newer_source(Package.EXE, dir) == dir + "/sim/nuovo.gd", "sorgente più recente riconosciuto")
+	DirAccess.remove_absolute(dir + "/sim/nuovo.gd")
+
+
+func _package_available() -> bool:
+	if not FileAccess.file_exists(Package.EXE):
+		skip("pacchetto Windows assente, eseguire prima ./build_windows.sh")
+	elif not FileAccess.file_exists(Package.runtime()):
+		skip("motore Linux di distribuzione assente: %s" % Package.runtime())
+	else:
+		var stale := Package.newer_source(Package.EXE)
+		if stale != "":
+			skip("pacchetto Windows NON AGGIORNATO: %s è più recente, eseguire ./build_windows.sh" % stale)
+	return skipped == ""
 
 
 func test_r17_ripetibile() -> void:
