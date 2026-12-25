@@ -98,24 +98,42 @@ func test_r15_qualita_simulata() -> void:
 	note("stati del primo giocatore: %s" % drivers[0].modes)
 	for want: String in ["AIR", "SLIDE", "WALL", "jet", "GROUND"]:
 		check(drivers.any(func(d: MixedDriver) -> bool: return d.modes.get(want, 0) > 60), "movimento misto: %s" % want)
-	lan.run(60)
-	for c in lan.clients:
-		# Il client è avanti di mezza latenza: si confronta l'effetto dello stesso comando.
-		var p := lan.player(c)
-		var mine := c.predicted_at(p.last_seq)
-		check(mine.pos.distance_to(p.state.pos) <= 0.01, "dopo 1 s posizioni uguali (%.4f)" % mine.pos.distance_to(p.state.pos))
-		check(absf(mine.fuel - p.state.fuel) <= 0.01, "dopo 1 s carburante uguale")
-	lan.run(210)
-	for c in lan.clients:
-		var st := lan.player(c).state
-		check(c.state.pos.distance_to(st.pos) <= 0.01 and absf(c.state.fuel - st.fuel) <= 0.01, "a riposo coincidono nello stesso istante")
-	var secs := (18000 + 330) / 60.0
+	_check_rest(lan, corr)
+	var secs := (18000 + REST_TICKS) / 60.0
 	for e: MemoryLink.ClientEnd in lan.ends:
 		# 40 byte per pacchetto di intestazioni IP/UDP/ENet.
 		var up := (e.bytes_up / secs + 60 * 40) * 8 / 1000
 		var down := (e.bytes_down / secs + 30 * 40) * 8 / 1000
 		check(up < 256 and down < 256, "traffico %.0f/%.0f kbit/s" % [up, down])
 	lan.close()
+
+
+const REST_TICKS := 420
+
+
+## Comandi rilasciati: (a) da 1 s in poi stesso stato a parità di comando elaborato;
+## (b) entro 5 s entrambi fermi e pieni, e da lì coincidenti nello stesso istante.
+func _check_rest(lan: Lan, corr: Stats) -> void:
+	corr.values.clear()
+	var since := {} ## client -> passo in cui entrambi sono a riposo
+	for i in range(1, REST_TICKS + 1):
+		lan.run(1)
+		for c in lan.clients:
+			var p := lan.player(c)
+			if i >= 60:
+				var mine := c.predicted_at(p.last_seq)
+				if not check(mine != null and mine.pos.distance_to(p.state.pos) <= 0.01 and absf(mine.fuel - p.state.fuel) <= 0.01,
+						"(a) passo %d dal rilascio: stesso comando, stato diverso" % i):
+					return
+			if p.state.at_rest() and c.state.at_rest():
+				since.get_or_add(c, i)
+			if since.has(c) and not check(p.state.at_rest() and c.state.at_rest() and c.state.pos.distance_to(p.state.pos) <= 0.01
+					and absf(c.state.fuel - p.state.fuel) <= 0.01, "(b) passo %d: a riposo non coincidono" % i):
+				return
+	for c in lan.clients:
+		check(since.get(c, 9999) <= 300, "(b) riposo raggiunto entro 5 s (passo %s)" % since.get(c))
+	note("riposo raggiunto dopo %s passi" % [since.values()])
+	check(corr.top() <= 0.50 and corr.percentile(0.95) <= 0.10, "correzioni dopo il rilascio: massima %.3f m" % corr.top())
 
 
 func test_r15_resistenza_simulata() -> void:
@@ -169,6 +187,174 @@ func test_comandi_assenti() -> void:
 	lan.run(30, fwd)
 	check(p.state.horizontal_speed() > 7.0, "al ritorno riprende")
 	near(c.state.pos.distance_to(p.state.pos), 0.0, 0.3, "client e server di nuovo vicini")
+	lan.close()
+
+
+## Collegamento grezzo che decide da sé quando inviare: imita un client truccato.
+class RawClient:
+	var lan: Lan
+	var end: MemoryLink.ClientEnd
+	var player: GameServer.Player
+	var seq := 0
+	var first_tick := -1
+	var worst_lag := 0
+
+	func _init(lan_: Lan) -> void:
+		lan = lan_
+		end = lan.link.connect_client()
+		end.send(0, Protocol.hello(), true)
+		lan.run(3)
+		player = lan.server.players.values()[-1]
+
+	func send(buttons: int, move := Vector2.ZERO) -> void:
+		seq += 1
+		var c := PlayerCmd.make(move, 0, 0, buttons)
+		c.seq = seq
+		end.send(0, Protocol.commands([c] as Array[PlayerCmd]), false)
+
+	## Un passo del server; misura di quanto il tempo del giocatore resta indietro.
+	func tick() -> void:
+		lan.run(1)
+		if first_tick < 0 and player.steps_done > 0:
+			first_tick = lan.server.tick_count - player.steps_done
+		if first_tick >= 0:
+			worst_lag = maxi(worst_lag, lan.server.tick_count - first_tick - player.steps_done)
+
+
+## Durata in passi di un salto con un comando ogni `every` passi, e ritardo peggiore.
+func _slow_jump(every: int) -> Array:
+	var lan := Lan.new()
+	var r := RawClient.new(lan)
+	for i in 60:
+		r.send(0)
+		r.tick()
+	r.send(J)
+	r.tick()
+	while r.player.state.mode != PlayerState.Mode.AIR:
+		r.send(J)
+		r.tick()
+	var t := 0
+	while r.player.state.mode == PlayerState.Mode.AIR and t < 600:
+		if t % every == 0:
+			r.send(J)
+		r.tick()
+		t += 1
+	var fuel := r.player.state.fuel
+	lan.close()
+	return [t, r.worst_lag, fuel]
+
+
+func test_tempo_rallentato() -> void:
+	var normal: int = _slow_jump(1)[0]
+	near(normal, 41, 2, "salto normale in passi")
+	for every: int in [2, 5, 6, 14, 15, 40]:
+		var slow := _slow_jump(every)
+		check(slow[0] <= normal + 15, "un comando ogni %d passi: salto di %d passi invece di %d" % [every, slow[0], normal])
+		check(slow[1] <= 15, "un comando ogni %d passi: ritardo massimo %d passi" % [every, slow[1]])
+		near(slow[2], 1.0, 0.0, "salto tenuto: i passi imposti non valgono come ripressione")
+
+
+## Un tratto di silenzio dopo l'altro: il ritardo si conta in totale, non per tratto.
+func test_ritardo_totale_a_tratti() -> void:
+	var lan := Lan.new()
+	var r := RawClient.new(lan)
+	for i in 1200:
+		if i % 20 < 8:
+			r.send(0, F)
+		r.tick()
+	check(r.worst_lag <= 15, "ritardo massimo %d passi" % r.worst_lag)
+	check(r.player.steps_done >= 1200 - 15 - 3, "tempo quasi intero: %d passi su 1200" % r.player.steps_done)
+	lan.close()
+
+
+func test_client_regolare_mai_forzato() -> void:
+	var lan := Lan.new()
+	var drivers: Array[MixedDriver] = []
+	for i in 4:
+		drivers.append(MixedDriver.new(400 + i))
+		lan.join(200.0, 20.0, 0.05)
+	lan.run(18000, func(k: int, c: GameClient) -> PlayerCmd: return drivers[k].next(c.state))
+	for c in lan.clients:
+		check(c.status == P and lan.player(c).imposed_total == 0, "200 ms ± 20, 5%%: %d passi imposti" % lan.player(c).imposed_total)
+	lan.close()
+
+
+## Client fermo per un secondo in piena corsa: i passi imposti arrivano anche a lui e,
+## ripreso il ritmo, la previsione torna esatta.
+func test_riconciliazione_dopo_passi_imposti() -> void:
+	var lan := Lan.new()
+	var c := lan.join(100.0, 10.0, 0.0)
+	var fwd := func(_k: int, _c: GameClient) -> PlayerCmd: return PlayerCmd.make(F, 0, 0, S)
+	lan.run(60)
+	lan.run(20, fwd)
+	lan.run(60, func(_k: int, _c: GameClient) -> PlayerCmd: return null)
+	var p := lan.player(c)
+	check(p.imposed_total > 30, "passi imposti %d" % p.imposed_total)
+	near(p.state.horizontal_speed(), 0.0, 0.01, "sul server i comandi sono rilasciati")
+	lan.run(30)
+	near(c.state.pos.distance_to(p.state.pos), 0.0, 0.01, "client riportato alla posizione del server")
+	var d := MixedDriver.new(12)
+	lan.run(60, func(_k: int, cl: GameClient) -> PlayerCmd: return d.next(cl.state))
+	var before := p.imposed_total
+	var corr := Stats.new()
+	c.corrected.connect(corr.add)
+	lan.run(600, func(_k: int, cl: GameClient) -> PlayerCmd: return d.next(cl.state))
+	check(p.imposed_total == before, "ripreso il ritmo nessun altro passo imposto (%d)" % (p.imposed_total - before))
+	near(corr.top(), 0.0, 0.001, "nessuna correzione residua")
+	lan.close()
+
+
+## Comandi trattenuti dalla rete e consegnati tutti insieme: quelli dei passi già imposti
+## si scartano, gli altri recuperano il ritardo.
+func test_comandi_tardivi_scartati() -> void:
+	var lan := Lan.new()
+	var c := lan.join(60.0)
+	var fwd := func(_k: int, _c: GameClient) -> PlayerCmd: return PlayerCmd.make(F, 0, 0, S)
+	lan.run(60)
+	var p := lan.player(c)
+	var up: NetSim = lan.ends[0].up
+	var steps := p.steps_done
+	var seq := p.last_seq
+	for i in 40:
+		up._queue.map(func(q: Array) -> void: q[0] = maxf(q[0], lan.link.now_ms + 20.0))
+		lan.run(1)
+	var imposed := p.imposed_total
+	check(imposed >= 20, "passi imposti durante il blocco: %d" % imposed)
+	lan.run(30, fwd)
+	check(p.imposed_total == imposed, "nessun altro passo imposto dopo la consegna")
+	near(p.steps_done - steps, 70, 2, "il tempo perso è recuperato")
+	near((p.last_seq - seq) - (p.steps_done - steps - imposed), imposed, 2, "comandi scartati quanti i passi imposti")
+	check(p.queue.size() <= 3, "nessun ritardo residuo in coda (%d)" % p.queue.size())
+	lan.run(60)
+	near(c.state.pos.distance_to(p.state.pos), 0.0, 0.01, "client e server coincidono")
+	lan.close()
+
+
+## Nei messaggi non esiste un destinatario: aggiungerlo rende il messaggio non valido.
+func test_comando_per_un_altro_giocatore() -> void:
+	var lan := Lan.new()
+	var a := lan.join()
+	var b := lan.join()
+	lan.run(30)
+	var victim := lan.player(a)
+	var from := victim.state.pos
+	var seq := victim.last_seq
+	var mine := lan.player(b).state.pos
+	var end: MemoryLink.ClientEnd = lan.ends[1]
+	for i in 8:
+		var cmd := PlayerCmd.make(F, 0, 0, J | S)
+		cmd.seq = victim.last_seq + 2
+		var valid := Protocol.commands([cmd] as Array[PlayerCmd])
+		for forged: PackedByteArray in [PackedByteArray([a.id]) + valid, valid + PackedByteArray([a.id]),
+				PackedByteArray([Protocol.C2S.COMMANDS, a.id]) + valid.slice(1)]:
+			check(Protocol.read_commands(forged) == null, "messaggio con destinatario rifiutato")
+			if i == 0:
+				end.send(0, forged, true)
+		lan.run(1, func(k: int, _c: GameClient) -> PlayerCmd: return PlayerCmd.new() if k == 0 else PlayerCmd.make(F, 0, 0, S))
+	lan.run(20, func(k: int, _c: GameClient) -> PlayerCmd: return PlayerCmd.new() if k == 0 else PlayerCmd.make(F, 0, 0, S))
+	check(victim.state.pos == from and victim.state.fuel == 1.0, "il giocatore preso di mira non si muove")
+	near(victim.last_seq - seq, 28, 1, "e continua a ricevere solo i propri comandi")
+	check(lan.player(b).state.pos.distance_to(mine) > 1.0, "chi invia muove solo sé stesso")
 	lan.close()
 
 
@@ -295,7 +481,7 @@ func test_troppi_comandi() -> void:
 		if old:
 			end.send(0, old, false)
 		lan.run(1)
-	check(cheat.steps_done <= 61 + GameConfig.CMD_CREDIT_MAX, "passi simulati %d in 60" % cheat.steps_done)
+	check(cheat.steps_done <= 61 + GameConfig.CMD_LAG_MAX, "passi simulati %d in 60" % cheat.steps_done)
 	check(from.distance_to(cheat.state.pos) <= 7.5 * 1.3, "nessun vantaggio di velocità")
 	var c2: GameServer.Player = cheat
 	for i in 90:
@@ -324,7 +510,7 @@ func test_nessun_vantaggio_prolungato() -> void:
 		if i % 5 == 0:
 			c.tick(PlayerCmd.make(F, 0, 0, J))
 		lan.server.tick()
-	check(p.steps_done - n0 <= lan.server.tick_count - t0 + GameConfig.CMD_CREDIT_MAX, "passi: %d su %d" % [p.steps_done - n0, lan.server.tick_count - t0])
+	check(p.steps_done - n0 <= lan.server.tick_count - t0 + GameConfig.CMD_LAG_MAX, "passi: %d su %d" % [p.steps_done - n0, lan.server.tick_count - t0])
 	check(c.status == P, "20%% in più non basta per l'espulsione")
 	lan.close()
 

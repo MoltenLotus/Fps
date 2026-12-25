@@ -15,10 +15,12 @@ class Player:
 	var queue := {} ## seq -> PlayerCmd
 	var last_seq := 0
 	var last_cmd := PlayerCmd.new()
-	var credits := 0
-	var silence := 0
 	var started := false
+	var lag := 0 ## Passi del server non ancora vissuti dal giocatore, dal primo comando.
+	var stale := 0 ## Passi imposti i cui comandi, se arrivano in ritardo, vanno scartati.
+	var last_imposed := 0
 	var steps_done := 0
+	var imposed_total := 0 ## Passi eseguiti dal server senza un comando.
 
 
 class Conn:
@@ -178,33 +180,54 @@ func _check_connections() -> void:
 
 # --- Simulazione ---
 
-## Un comando = un passo. I crediti (uno per passo del server) impediscono di
-## muoversi più in fretta del tempo reale, ma permettono di recuperare un ritardo breve.
+## Un comando = un passo. `lag` cresce di uno a ogni passo del server e cala a ogni passo
+## eseguito: chi invia di più non va più veloce, chi invia di meno non rallenta il proprio
+## tempo, perché oltre CMD_LAG_MAX i passi mancanti li esegue il server.
 func _advance(p: Player) -> void:
-	p.credits = mini(p.credits + 1, GameConfig.CMD_CREDIT_MAX)
 	if not p.started:
 		if p.queue.size() < GameConfig.CMD_BUFFER:
 			return
 		p.started = true
 		p.last_seq = p.queue.keys().min() - 1
-	if p.queue.size() > GameConfig.CMD_BUFFER_MAX + p.credits:
-		var keys := p.queue.keys()
-		keys.sort()
-		for k: int in keys.slice(0, keys.size() - GameConfig.CMD_BUFFER):
-			p.queue.erase(k)
-			p.last_seq = k
+	p.lag += 1
+	_discard_late(p)
 	var steps := 0
-	while p.credits > 0 and steps < MAX_STEPS_PER_TICK and not p.queue.is_empty() \
+	while p.lag > 0 and steps < MAX_STEPS_PER_TICK and not p.queue.is_empty() \
 			and (steps == 0 or p.queue.size() > GameConfig.CMD_BUFFER):
 		_simulate(p, _take_command(p))
 		steps += 1
-	if steps > 0:
-		p.silence = 0
+	while p.lag > GameConfig.CMD_LAG_MAX:
+		_impose(p)
+
+
+## Dopo i passi imposti, i comandi in più rispetto al ritardo ancora recuperabile sono
+## quelli di quei passi. Senza passi imposti si taglia solo una coda fuori misura.
+func _discard_late(p: Player) -> void:
+	if tick_count - p.last_imposed > GameConfig.CMD_LAG_MAX:
+		p.stale = 0
+	var excess := mini(p.stale, p.queue.size() - p.lag)
+	if excess > 0:
+		p.stale -= excess
+	elif p.queue.size() > GameConfig.CMD_BUFFER_MAX + p.lag:
+		excess = p.queue.size() - p.lag - GameConfig.CMD_BUFFER
+	else:
 		return
-	p.silence += 1
-	if p.silence > GameConfig.CMD_SILENCE_TICKS:
-		_simulate(p, p.last_cmd.released())
-		p.credits = 0
+	var keys := p.queue.keys()
+	keys.sort()
+	for k: int in keys.slice(0, excess):
+		p.queue.erase(k)
+		p.last_seq = k
+
+
+## Un passo con comandi rilasciati. I tasti già premuti restano tali: al ritorno del
+## giocatore un tasto tenuto non deve valere come nuova pressione.
+func _impose(p: Player) -> void:
+	var held := p.state.prev_buttons
+	_simulate(p, p.last_cmd.released())
+	p.state.prev_buttons = held
+	p.imposed_total += 1
+	p.stale += 1
+	p.last_imposed = tick_count
 
 
 func _take_command(p: Player) -> PlayerCmd:
@@ -226,7 +249,7 @@ func _take_command(p: Player) -> PlayerCmd:
 
 
 func _simulate(p: Player, cmd: PlayerCmd) -> void:
-	p.credits -= 1
+	p.lag -= 1
 	p.steps_done += 1
 	sim.step(p.state, cmd)
 	if p.state.pos.y < cfg.kill_height:

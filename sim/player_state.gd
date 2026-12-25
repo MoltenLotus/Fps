@@ -68,6 +68,11 @@ func horizontal_speed() -> float:
 	return Vector2(vel.x, vel.z).length()
 
 
+## Fermo a terra con carburante pieno: senza comandi lo stato non cambia più.
+func at_rest() -> bool:
+	return mode == Mode.GROUND and vel == Vector3.ZERO and fuel == 1.0
+
+
 ## Riporta il giocatore fermo in un punto di partenza, con carburante pieno.
 func respawn(at: Vector3) -> void:
 	var t := (teleports + 1) & 0xFF
