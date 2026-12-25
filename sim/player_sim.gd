@@ -175,15 +175,36 @@ func _air_step(s: PlayerState, cmd: PlayerCmd, jump_pressed: bool, move: Vector2
 	var start := s.pos
 	var landed := _move(s, (h + h1) * 0.5 * DT + Vector3(0, dy, 0), false)
 	if _touched_steep and s.vel.y < 0.0:
-		# Scivolando su una parete inclinata la caduta non accumula velocità fittizia.
-		s.vel.y = maxf(s.vel.y, (s.pos.y - start.y) / DT)
-		if s.pos.distance_squared_to(start) < 1e-8:
+		_limit_fall(s, start)
+		if s.pos.distance_squared_to(start) < 4e-6 and _is_wedged(s):
+			s.vel = Vector3.ZERO
 			_land(s) # Incastrato in una fessura: lo si considera appoggiato.
 			return
 	if (landed or s.vel.y <= 0.0) and _snap_to_ground(s, AIR_GROUND_PROBE):
 		_land(s)
 		return
 	_try_attach_wall(s, move)
+
+
+## Se qualcosa frena la discesa, la caduta non accumula velocità fittizia. Il margine di un passo
+## di gravità lascia accelerare chi scivola: lo spostamento è una media del passo.
+func _limit_fall(s: PlayerState, start: Vector3) -> void:
+	s.vel.y = maxf(s.vel.y, minf((s.pos.y - start.y) / DT, 0.0) - cfg.gravity * DT)
+
+
+## Vero se, lasciato fermo qui, in 10 passi non scivolerebbe via: su una pendenza libera
+## percorrerebbe oltre 10 cm. Così il punto più alto di un salto non passa per un appoggio.
+func _is_wedged(s: PlayerState) -> bool:
+	var g := s.copy()
+	g.vel = Vector3.ZERO
+	for i in 10:
+		var from := g.pos
+		var v0 := g.vel
+		g.vel.y -= cfg.gravity * DT
+		if _move(g, (v0 + g.vel) * 0.5 * DT, false):
+			return false
+		_limit_fall(g, from)
+	return g.pos.distance_squared_to(s.pos) < 1e-4
 
 
 func _air_control(s: PlayerState, h: Vector3, wish: Vector3) -> Vector3:
@@ -377,6 +398,8 @@ func _move(s: PlayerState, motion: Vector3, grounded: bool) -> bool:
 			if motion.y > maxf(rem.y, 0.0):
 				motion = _slide_along(rem, nh)
 			s.vel = _slide_along(s.vel, nh)
+			if s.vel.y < 0.0:
+				s.vel = _slide_down(s, n)
 		else:
 			motion = _slide_along(rem, n)
 			var vy := s.vel.y
@@ -391,6 +414,16 @@ func _move(s: PlayerState, motion: Vector3, grounded: bool) -> bool:
 func _slide_along(v: Vector3, n: Vector3) -> Vector3:
 	var d := v.dot(n)
 	return v - n * d if d < 0.0 else v
+
+
+## Velocità di discesa lungo una pendenza troppo ripida: la parte che preme sul piano si perde,
+## il resto segue il piano. La pendenza da sola non porta oltre la velocità ottenibile in aria.
+func _slide_down(s: PlayerState, n: Vector3) -> Vector3:
+	var before := s.horizontal_speed()
+	var v := _slide_along(s.vel, n)
+	var h := Vector2(v.x, v.z).length()
+	var top := minf(maxf(maxf(cfg.air_speed, s.takeoff_speed), before), cfg.max_horizontal_speed)
+	return v * (top / h) if h > top else v
 
 
 func _step_up(s: PlayerState, rem: Vector3, nh: Vector3) -> bool:

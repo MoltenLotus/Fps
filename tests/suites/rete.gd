@@ -136,6 +136,40 @@ func _check_rest(lan: Lan, corr: Stats) -> void:
 	check(corr.top() <= 0.50 and corr.percentile(0.95) <= 0.10, "correzioni dopo il rilascio: massima %.3f m" % corr.top())
 
 
+## R15(b) sulla rampa da 50°: rilascio a varie quote, 100 ms ± 10 e perdita 2%.
+func test_r15_rilascio_su_rampa() -> void:
+	var lan := Lan.new()
+	var c := lan.join(100.0, 10.0, 0.02)
+	lan.run(60)
+	var p := lan.player(c)
+	var slowest := 0
+	for x: float in [2.8, 2.5, 2.0, 1.75, 1.5, 1.0]:
+		p.state.respawn(Vector3(x, 3.6, 13.0))
+		p.state.fuel = 0.0
+		lan.run(20) # Il client riceve la nuova posizione.
+		var corr := Stats.new()
+		c.corrected.connect(corr.add)
+		var rest := 0
+		var up := 0.0
+		for i in range(21, 361):
+			var ys := p.state.pos.y
+			var yc := c.state.pos.y
+			lan.run(1)
+			up = maxf(up, maxf(p.state.pos.y - ys, c.state.pos.y - yc))
+			var still := p.state.at_rest() and c.state.at_rest()
+			if still and rest == 0:
+				rest = i
+			if rest > 0 and not check(still and c.state.pos.distance_to(p.state.pos) <= 0.01, "x=%.2f: a riposo e coincidenti (passo %d)" % [x, i]):
+				break
+		c.corrected.disconnect(corr.add)
+		slowest = maxi(slowest, rest if rest > 0 else 9999)
+		check(rest > 0 and rest <= 300, "x=%.2f: fermo e pieno entro 5 s (passo %d)" % [x, rest])
+		check(up < 0.005, "x=%.2f: discesa monotona (risalita %.4f)" % [x, up])
+		check(corr.top() <= 0.50 and corr.percentile(0.95) <= 0.10, "x=%.2f: correzione massima %.3f m" % [x, corr.top()])
+	note("caso peggiore %.2f s" % (slowest / 60.0))
+	lan.close()
+
+
 func test_r15_resistenza_simulata() -> void:
 	var lan := Lan.new()
 	var drivers: Array[MixedDriver] = []

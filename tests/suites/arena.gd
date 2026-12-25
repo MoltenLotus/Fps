@@ -214,6 +214,28 @@ func test_rampe() -> void:
 	check(r2.s.pos.y < 1.5, "nemmeno saltando (y=%.2f)" % r2.s.pos.y)
 
 
+## R15(b): da qualunque punto delle rampe, spigoli compresi, fermi e pieni entro 5 s.
+func test_rampe_rilascio() -> void:
+	var r := SimRig.arena(ArenaData.SPAWNS[0])
+	var worst := 0
+	var where := Vector3.ZERO
+	for xi in range(-26, 40):
+		for z: float in [7.7, 7.9, 9.5, 11.0, 11.2, 11.3, 11.5, 13.0, 14.3, 14.45, 14.6, 14.8]:
+			for y: float in [3.05, 6.0]:
+				var at := Vector3(xi * 0.1, y, z)
+				r.place(at)
+				r.s.fuel = 0.0
+				var t := 0
+				while t < 900 and not r.s.at_rest():
+					r.step()
+					t += 1
+				if t > worst:
+					worst = t
+					where = at
+	check(worst <= 300, "rilascio da %s: fermo e pieno dopo %.1f s" % [where, worst / 60.0])
+	note("caso peggiore %.2f s, rilascio da %s" % [worst / 60.0, where])
+
+
 func test_confini() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 11

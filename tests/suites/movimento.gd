@@ -66,6 +66,85 @@ func test_r1_pendenze() -> void:
 		check(r.max_y < 1.35, "pendenza %.0f°: il salto non guadagna quota (%.2f)" % [a, r.max_y])
 
 
+## Rilascio su pendenze oltre il limite: si scivola giù accelerando, senza risalire né rimbalzare.
+func test_r1_discesa_ripida() -> void:
+	for a: float in [47.0, 50.0, 60.0, 75.0]:
+		for height: float in [4.0, 15.0]:
+			var ramp := ArenaData.ramp("r", Vector3(0, 0, -3), height, a, 6.0)
+			for k in range(1, 10):
+				for held: Vector2 in [Vector2.ZERO, F, Vector2(1, 0)]:
+					var y := height * k / 10.0
+					var what := "%.0f° da %.1f m, comando %s" % [a, y, held]
+					var r := SimRig.new([ramp], Vector3(y / tan(deg_to_rad(a)) - 0.4, y + 0.3, 0))
+					r.face(Vector3.RIGHT)
+					r.s.fuel = 0.0
+					var up := 0.0
+					var side := 0.0
+					var slowed := 0.0
+					var fast := 0.0
+					var t := 0
+					while t < 300 and not r.grounded():
+						var p := r.s.pos
+						var v := r.s.vel
+						r.step(held)
+						t += 1
+						up = maxf(up, r.s.pos.y - p.y)
+						fast = maxf(fast, r.s.horizontal_speed())
+						if t > 20 and not r.grounded():
+							side = maxf(side, r.s.pos.x - p.x)
+							slowed = maxf(slowed, v.length() - r.s.vel.length())
+					check(up < 0.0005 and side < 0.0005, "%s: sempre in discesa (su %.4f, contro %.4f)" % [what, up, side])
+					check(slowed < 0.02, "%s: non rallenta (%.3f)" % [what, slowed])
+					check(fast <= 12.0 and not r.inside_geometry(), "%s: velocità %.2f" % [what, fast])
+					if held == Vector2.ZERO:
+						# Tempo ideale lungo il piano, fino a 7,5 m/s orizzontali, più la breve caduta iniziale.
+						var acc := 20.0 * sin(deg_to_rad(a))
+						var top := 7.5 / cos(deg_to_rad(a))
+						var way := y / sin(deg_to_rad(a))
+						var ideal := sqrt(2.0 * way / acc) if way < top * top / (2.0 * acc) else way / top + top / (2.0 * acc)
+						check(t / 60.0 < ideal * 1.25 + 0.25, "%s: giù in %.2f s, ideale %.2f" % [what, t / 60.0, ideal])
+						check(r.until(r.s.at_rest, 300 - t), "%s: fermo e pieno entro 5 s" % what)
+
+
+## Nell'angolo tra pendenza ripida e parete, con salti e jetpack a caso, non si trova mai appoggio:
+## niente ricarica né nuovi salti in quota, quindi vale il limite di 7,2 m.
+func test_r1_nessun_appoggio_sul_ripido() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 21
+	for a: float in [47.0, 50.0, 60.0]:
+		var r := SimRig.new([ArenaData.ramp("r", Vector3(0, 0, -3), 12.0, a, 6.0),
+				ArenaData.box("w", Vector3(-3, 0, -4), Vector3(14, 14, -3))], Vector3(-1, 0.01, -2))
+		r.face(Vector3.RIGHT)
+		var bad := 0
+		var fast := 0.0
+		var b := 0
+		var move := F
+		for i in 20000:
+			if i % 6 == 0:
+				b = rng.randi() & 1
+				move = Vector2(rng.randf_range(-1, 0.4), 1)
+			r.step(move, b)
+			fast = maxf(fast, r.s.horizontal_speed())
+			if r.grounded() and r.s.pos.y > 0.4:
+				bad += 1
+		check(bad == 0, "%.0f°: %d passi appoggiato sul ripido" % [a, bad])
+		check(r.max_y < 7.2 and fast <= 12.0, "%.0f°: quota %.2f, velocità %.2f" % [a, r.max_y, fast])
+
+
+## In fondo a una gola tra due pendenze ripide non si resta a mezz'aria: si è appoggiati.
+func test_r1_gola_tra_pendenze() -> void:
+	var left := ArenaData.ramp("a", Vector3(0, 0, -3), 4.0, 50.0, 6.0)
+	var right := ArenaData.ramp("b", Vector3(0.2, 0, 3), 4.0, 60.0, 6.0)
+	right.rot = Vector3(0, PI, 0)
+	for x: float in [-1.5, -0.7, 0.1, 0.9, 1.7]:
+		var r := SimRig.new([left, right], Vector3(x, 4, 0))
+		r.s.fuel = 0.0
+		check(r.until(r.s.at_rest, 300), "da x=%.1f: fermo e pieno entro 5 s" % x)
+		var p := r.s.pos
+		r.run(300)
+		check(r.s.at_rest() and r.s.pos == p, "da x=%.1f: nessun tremolio" % x)
+
+
 func test_r1_visuale() -> void:
 	var c := PlayerCmd.make(F, 1.0, 10.0, 0)
 	near(rad_to_deg(c.pitch_rad()), 89.0, 0.01, "visuale verso l'alto")
