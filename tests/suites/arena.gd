@@ -78,6 +78,30 @@ func test_corridoio_muri() -> void:
 	check(r.until(func() -> bool: return r.s.pos.x > 8.0, 100, F, S), "percorre il corridoio")
 
 
+## Misure prese sulla geometria fisica: vuoto di 28 m esatti e parete percorribile senza
+## interruzioni da un bordo all'altro.
+func test_vuoto_misure() -> void:
+	var w := SimRig.arena(ArenaData.SPAWNS[0]).world
+	for z: float in [-19.0, -17.0, -15.0]:
+		var left := w.ray(Vector3(-6, 3.9, z), Vector3(-30, 3.9, z), SimWorld.LAYER_SOLID)
+		var right := w.ray(Vector3(-6, 3.9, z), Vector3(30, 3.9, z), SimWorld.LAYER_SOLID)
+		if not check(left.has("position") and right.has("position"), "due piattaforme ai lati (z=%.0f)" % z):
+			continue
+		near(right.position.x - left.position.x, 28.0, 0.01, "larghezza del vuoto (z=%.0f)" % z)
+		for edge: float in [left.position.x - 0.1, right.position.x + 0.1]:
+			var top := w.ray(Vector3(edge, 9, z), Vector3(edge, -1, z), SimWorld.LAYER_SOLID)
+			near(top.get("position", Vector3.ZERO).y, 4.0, 0.01, "quota del bordo x=%.1f" % edge)
+	for y: float in [4.1, 7.0, 9.9]:
+		var holes := []
+		var x := -20.0
+		while x <= 8.0:
+			var hit := w.ray(Vector3(x, y, -17), Vector3(x, y, -25), SimWorld.LAYER_SOLID)
+			if hit.is_empty() or absf(hit.position.z + 19.5) > 0.01 or absf(hit.normal.y) > 0.01:
+				holes.append(x)
+			x += 0.1
+		check(holes.is_empty(), "parete continua a quota %.1f: manca in %d punti, da x=%.1f" % [y, holes.size(), holes[0] if holes else 0.0])
+
+
 ## Il vuoto di 28 m: corsa sul muro, salto, rientro verso la parete e jetpack.
 func test_vuoto_con_muro() -> void:
 	var r := SimRig.arena(Vector3(-28, 4.01, -18.95))
