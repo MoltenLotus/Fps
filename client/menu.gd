@@ -118,8 +118,14 @@ func show_settings(back: Callable) -> void:
 		back.call()
 	_slider(box, "Sensibilità mouse", app.settings.mouse_sens, func(v: float) -> void: app.settings.mouse_sens = v)
 	_slider(box, "Sensibilità pad", app.settings.pad_sens, func(v: float) -> void: app.settings.pad_sens = v)
+	var fps := _button(box, _fps_label(), func() -> void: app.settings.show_fps = not app.settings.show_fps)
+	fps.pressed.connect(func() -> void: fps.text = _fps_label())
 	_button(box, "Indietro", _back)
 	_focus_first(box)
+
+
+func _fps_label() -> String:
+	return "Mostra FPS: %s" % ("acceso" if app.settings.show_fps else "spento")
 
 
 func show_pause() -> void:

@@ -15,6 +15,8 @@ Base di uno sparatutto in prima persona con jetpack e corsa sui muri: un'arena d
 | Abbassarsi; in sprint: scivolata | Ctrl sinistro (tenere) | B / Cerchio (tenere) |
 | Pausa | Esc | Menu / Options |
 
+In alto a destra compaiono i fotogrammi al secondo (FPS), al massimo quelli del monitor; si spengono da **Impostazioni**, voce "Mostra FPS".
+
 La corsa sui muri parte da sola: salta accanto a una parete tenendo premuto avanti. Le pareti pensate per correrci sono verde acqua.
 
 ## Giocare in rete
@@ -35,7 +37,7 @@ Limiti noti:
 ./run_tests.sh rapida     # senza le due prove di rete lunghe: circa 1 minuto
 ./run_tests.sh movimento  # una o più suite; "movimento:r5" filtra per nome
 ```
-Codice di uscita: 0 se tutto passa, 1 se qualcosa fallisce, 3 se qualche prova non si è potuta eseguire (compare come `SALTATA` e l'esito è `INCOMPLETO`). Suite: `movimento`, `arena`, `comandi`, `interfaccia`, `rete` (tempo simulato), `processi` (processi separati), `prestazioni`, `qualita` (R15, 5 minuti reali), `resistenza` (200 ms e 5%, 1 minuto). La prova del pacchetto estrae i dati dall'eseguibile e li fa girare con il motore Linux di distribuzione (`linux_release.x86_64`, nei modelli di esportazione di Godot); se manca, o se l'eseguibile è assente o più vecchio dei sorgenti, risulta non eseguita. Servono Linux e Godot 4.8, indicato con la variabile `GODOT` se non è nel PATH.
+Codice di uscita: 0 se tutto passa, 1 se qualcosa fallisce, 3 se qualche prova non si è potuta eseguire (compare come `SALTATA` e l'esito è `INCOMPLETO`). Suite: `movimento`, `arena`, `comandi`, `interfaccia`, `rete` (tempo simulato), `processi` (processi separati), `prestazioni`, `qualita` (R15, 5 minuti reali), `resistenza` (200 ms e 5%, 1 minuto). La prova del pacchetto estrae i dati dall'eseguibile e li fa girare con il motore Linux di distribuzione (`linux_release.x86_64`, nei modelli di esportazione di Godot); se manca, o se l'eseguibile è assente o più vecchio dei sorgenti, risulta non eseguita. Servono Linux, `xvfb-run` (il contatore FPS si prova in una finestra vera) e Godot 4.8, indicato con la variabile `GODOT` se non è nel PATH.
 
 Schermate per il controllo visivo:
 ```

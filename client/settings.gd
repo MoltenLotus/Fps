@@ -6,6 +6,7 @@ var path := "user://impostazioni.json"
 var mouse_sens := GameConfig.MOUSE_SENS_DEFAULT
 var pad_sens := GameConfig.PAD_SENS_DEFAULT
 var last_ip := ""
+var show_fps := true
 
 
 func load_file() -> void:
@@ -19,6 +20,9 @@ func load_file() -> void:
 	var ip: Variant = json.data.get("ultimo_ip")
 	if ip is String and ip.is_valid_ip_address():
 		last_ip = ip
+	var fps: Variant = json.data.get("mostra_fps")
+	if fps is bool:
+		show_fps = fps
 
 
 func save_file() -> void:
@@ -27,7 +31,7 @@ func save_file() -> void:
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_string(JSON.stringify({"sensibilita_mouse": mouse_sens, "sensibilita_pad": pad_sens, "ultimo_ip": last_ip}, "\t"))
+	f.store_string(JSON.stringify({"sensibilita_mouse": mouse_sens, "sensibilita_pad": pad_sens, "ultimo_ip": last_ip, "mostra_fps": show_fps}, "\t"))
 	f.close()
 	DirAccess.rename_absolute(tmp, path)
 

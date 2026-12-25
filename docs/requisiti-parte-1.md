@@ -99,6 +99,13 @@ Decisioni già prese: Godot 4.8 e GDScript; prima PC Windows, poi console; rete 
 
 **R11. HUD minimo**: barra del carburante (0-100%) e velocità orizzontale in m/s con un decimale. Valori uguali a quelli della simulazione locale, con ritardo massimo di un fotogramma. Leggibile a 1280×720 e 1920×1080.
 
+**R11b. Contatore dei fotogrammi al secondo (FPS)**: visibile durante la partita, acceso di default.
+- In alto a destra, numero intero seguito da "FPS"; non copre né tocca altri elementi dell'HUD o dei menu. Leggibile a 1280×720 e 1920×1080, su sfondo chiaro e scuro.
+- Si aggiorna ogni 0,5 s (±0,1 s). Mostra i fotogrammi realmente disegnati, non i passi di simulazione: a ritmo stabile, scarto massimo ±2 FPS o ±5% (vale il maggiore) rispetto a un conteggio indipendente sullo stesso intervallo.
+- Impostazioni: voce "Mostra FPS" acceso/spento, usabile con tastiera, mouse o solo pad; effetto immediato, scelta conservata dopo il riavvio. File delle impostazioni vecchio, senza questa voce: acceso, con gli altri valori conservati.
+- Solo visualizzazione locale: nessun effetto su simulazione e rete. Protocollo e versione di rete invariati: si gioca anche con chi ha la versione già consegnata.
+- Il valore può essere limitato dalla frequenza del monitor (sincronizzazione verticale): per esempio circa 60 FPS su un monitor a 60 Hz. Questa parte non cambia quel limite.
+
 ## 5. Requisiti di rete
 **R12. Una sola logica**: "Gioca da solo" usa le stesse regole e lo stesso codice di movimento della partita in rete, con un server locale non raggiungibile da altri.
 

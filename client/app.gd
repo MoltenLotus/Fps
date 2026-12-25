@@ -15,6 +15,7 @@ func _ready() -> void:
 	_bind_pad_to_menu()
 	settings.load_file()
 	player_input.settings = settings
+	hud.settings = settings
 	add_child(player_input)
 	var layer := CanvasLayer.new()
 	add_child(layer)
