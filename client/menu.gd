@@ -69,6 +69,7 @@ func show_join() -> void:
 	_ip.keep_editing_on_text_submit = true
 	_ip.gui_input.connect(_on_ip_input)
 	_ip.max_length = 45
+	_ip.focus_entered.connect(_ip.edit)
 	_ip.custom_minimum_size.y = 52
 	_ip.text_submitted.connect(func(_t: String) -> void: _try_join())
 	box.add_child(_ip)
@@ -85,11 +86,22 @@ func _try_join() -> void:
 		_ip.select_all()
 
 
-## Senza questo, la prima pressione di Esc servirebbe solo a lasciare il campo.
+## Senza questo, la prima pressione di Esc servirebbe solo a lasciare il campo, e le frecce
+## non ne uscirebbero.
 func _on_ip_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		_ip.accept_event()
 		show_main()
+		return
+	# In modifica il campo tratterrebbe le frecce Su e Giù. Su dal primo elemento va all'ultimo.
+	var to: Control = null
+	if event.is_action_pressed("ui_down", true):
+		to = _ip.find_next_valid_focus()
+	elif event.is_action_pressed("ui_up", true):
+		to = _ip.find_prev_valid_focus()
+	if to != null:
+		_ip.accept_event()
+		to.grab_focus()
 
 
 func show_connecting(address: String) -> void:

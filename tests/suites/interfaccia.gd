@@ -49,16 +49,90 @@ func test_menu_solo_pad() -> void:
 	await r.close()
 
 
+## La sola tastiera arriva a ogni voce di ogni schermata, in avanti e all'indietro.
 func test_menu_tastiera() -> void:
 	var r := AppRig.new(tree)
+	r.app.settings.last_ip = ""
 	await tree.process_frame
-	for i in 3:
+	var m := r.app.menu
+	await _walk(r, "main", ["Gioca da solo", "Ospita", "Entra", "Impostazioni", "Esci"])
+	await _choose(r, "Ospita")
+	await _walk(r, "host", ["Avvia partita", "Indietro"])
+	await _choose(r, "Indietro")
+	await _choose(r, "Entra")
+	await _walk(r, "join", ["LineEdit", "Entra", "Indietro"])
+	r.type("1.2.3")
+	check(m._ip.text == "1.2.3", "tornati sul campo con le frecce si scrive ('%s')" % m._ip.text)
+	await r.tap_key(KEY_UP)
+	check(r.focused() == "Indietro", "Su dal campo IP porta all'ultimo pulsante ('%s')" % r.focused())
+	await r.tap_key(KEY_UP)
+	await r.tap_key(KEY_ENTER)
+	check(m.screen == "join" and m._error.text.contains("non valido"), "Invio sul pulsante Entra")
+	for i in 2:
 		await r.tap_key(KEY_DOWN)
 	await r.tap_key(KEY_ENTER)
-	check(r.app.menu.screen == "settings", "frecce e Invio")
+	check(m.screen == "main", "dal campo IP a Indietro")
+	await _choose(r, "Impostazioni")
+	await _walk(r, "settings", ["HSlider", "HSlider", "Indietro"])
+	for name: String in ["mouse_sens", "pad_sens"]:
+		var before: float = r.app.settings.get(name)
+		await r.tap_key(KEY_RIGHT)
+		near(r.app.settings.get(name), before + 0.1, 0.001, "%s con la freccia destra" % name)
+		await r.tap_key(KEY_LEFT)
+		near(r.app.settings.get(name), before, 0.001, "%s con la freccia sinistra" % name)
+		await r.tap_key(KEY_DOWN)
+	await r.tap_key(KEY_ENTER)
+	check(m.screen == "main", "Indietro dalle impostazioni")
+	await _choose(r, "Impostazioni")
 	await r.tap_key(KEY_ESCAPE)
-	check(r.app.menu.screen == "main", "Esc torna indietro")
+	check(m.screen == "main", "Esc torna indietro")
+	m.show_connecting("192.0.2.1")
+	await _walk(r, "connecting", ["Annulla"])
+	await _choose(r, "Annulla")
+	m.show_message("Prova", "Testo")
+	await _walk(r, "message", ["Torna al menu"])
+	await _choose(r, "Torna al menu")
+	check(m.screen == "main", "dal messaggio al menu")
+	await _choose(r, "Gioca da solo")
+	await r.frames(5)
+	check(r.app.view != null, "in partita con Invio")
+	await r.tap_key(KEY_ESCAPE)
+	await _walk(r, "pause", ["Riprendi", "Impostazioni", "Torna al menu"])
+	await _choose(r, "Impostazioni")
+	await _walk(r, "settings", ["HSlider", "HSlider", "Indietro"])
+	await _choose(r, "Indietro")
+	await _choose(r, "Riprendi")
+	check(not r.app.paused and m.screen == "", "Riprendi")
+	await r.tap_key(KEY_ESCAPE)
+	await _choose(r, "Torna al menu")
+	check(r.app.session == null and m.screen == "main", "Torna al menu")
 	await r.close()
+
+
+## Percorre le voci con Giù e le ripercorre con Su; alla fine il fuoco è sulla prima.
+func _walk(r: AppRig, screen: String, items: Array) -> void:
+	check(r.app.menu.screen == screen, "schermata %s (%s)" % [screen, r.app.menu.screen])
+	var down := [r.focused()]
+	for i in items.size() - 1:
+		await r.tap_key(KEY_DOWN)
+		down.append(r.focused())
+	check(down == items, "%s, Giù: %s" % [screen, down])
+	var up := [r.focused()]
+	for i in items.size() - 1:
+		await r.tap_key(KEY_UP)
+		up.push_front(r.focused())
+	check(up == items, "%s, Su: %s" % [screen, up])
+
+
+## Scende fino alla voce e preme Invio.
+func _choose(r: AppRig, text: String) -> void:
+	for i in 6:
+		if r.focused() == text:
+			break
+		await r.tap_key(KEY_DOWN)
+	check(r.focused() == text, "voce '%s' raggiunta" % text)
+	await r.tap_key(KEY_ENTER)
+	await tree.process_frame
 
 
 ## Il mouse fermo non deve scegliere una voce: conta solo quando si muove.
