@@ -12,6 +12,7 @@ var _root: MarginContainer
 var _back := Callable()
 var _error: Label
 var _ip: LineEdit
+var _opened_at := 0 ## Fotogramma di apertura della schermata.
 
 
 func _init() -> void:
@@ -64,6 +65,9 @@ func show_join() -> void:
 	_ip = LineEdit.new()
 	_ip.placeholder_text = "es. 192.168.1.20"
 	_ip.text = app.settings.last_ip
+	_ip.select_all_on_focus = true
+	_ip.keep_editing_on_text_submit = true
+	_ip.gui_input.connect(_on_ip_input)
 	_ip.max_length = 45
 	_ip.custom_minimum_size.y = 52
 	_ip.text_submitted.connect(func(_t: String) -> void: _try_join())
@@ -76,8 +80,16 @@ func show_join() -> void:
 
 func _try_join() -> void:
 	if not app.join_game(_ip.text):
-		_error.text = "Indirizzo IP non valido. Esempio: 192.168.1.20"
+		_error.text = App.address_error(_ip.text)
 		_ip.grab_focus()
+		_ip.select_all()
+
+
+## Senza questo, la prima pressione di Esc servirebbe solo a lasciare il campo.
+func _on_ip_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		_ip.accept_event()
+		show_main()
 
 
 func show_connecting(address: String) -> void:
@@ -145,6 +157,7 @@ func _open(name_: String, title: String, subtitle: String) -> VBoxContainer:
 	_clear()
 	show()
 	screen = name_
+	_opened_at = Engine.get_process_frames()
 	_back = Callable()
 	_root = MarginContainer.new()
 	_root.set_anchors_preset(PRESET_FULL_RECT)
@@ -207,9 +220,17 @@ func _button(box: Container, text: String, action: Callable) -> Button:
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.custom_minimum_size.y = 50
 	b.pressed.connect(action)
-	b.mouse_entered.connect(b.grab_focus)
+	b.gui_input.connect(_on_button_input.bind(b))
 	box.add_child(b)
 	return b
+
+
+## Il mouse sceglie una voce solo muovendosi: fermo sotto un menu appena aperto non conta,
+## e nemmeno prima che le voci siano al loro posto.
+func _on_button_input(event: InputEvent, b: Button) -> void:
+	if event is InputEventMouseMotion and event.relative != Vector2.ZERO \
+			and Engine.get_process_frames() - _opened_at > 1 and not b.has_focus():
+		b.grab_focus()
 
 
 func _slider(box: Container, text: String, value: float, changed: Callable) -> void:

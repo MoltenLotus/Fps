@@ -61,10 +61,20 @@ func host_game(port := GameConfig.PORT) -> void:
 	_begin(s)
 
 
-## Restituisce false se l'indirizzo non è valido.
+## Perché un indirizzo non si può usare; vuoto se va bene. Il gioco usa solo IPv4.
+static func address_error(address: String) -> String:
+	address = address.strip_edges()
+	if address.contains(":") and address.is_valid_ip_address():
+		return "Gli indirizzi IPv6 non sono supportati. Chiedi a chi ospita l'indirizzo IPv4, per esempio 192.168.1.20"
+	if not address.is_valid_ip_address() or address == "0.0.0.0":
+		return "Indirizzo IP non valido. Esempio: 192.168.1.20"
+	return ""
+
+
+## Restituisce false se l'indirizzo non è utilizzabile (vedi address_error).
 func join_game(address: String, port := GameConfig.PORT) -> bool:
 	address = address.strip_edges()
-	if not address.is_valid_ip_address() or address in ["0.0.0.0", "::"]:
+	if address_error(address) != "":
 		return false
 	var s := Session.joining(address, port)
 	if s == null:

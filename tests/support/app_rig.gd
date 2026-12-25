@@ -45,6 +45,16 @@ func tap_key(code: Key) -> void:
 	await tree.process_frame
 
 
+## Scrive un testo come da tastiera.
+func type(text: String) -> void:
+	for ch in text:
+		var e := InputEventKey.new()
+		e.unicode = ch.unicode_at(0)
+		e.keycode = KEY_PERIOD if ch == "." else (KEY_0 + int(ch)) as Key
+		e.pressed = true
+		send(e)
+
+
 func button(index: JoyButton, pressed: bool, device := 0) -> void:
 	var e := InputEventJoypadButton.new()
 	e.device = device

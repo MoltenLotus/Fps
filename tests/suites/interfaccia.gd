@@ -61,6 +61,82 @@ func test_menu_tastiera() -> void:
 	await r.close()
 
 
+## Il mouse fermo non deve scegliere una voce: conta solo quando si muove.
+func test_mouse_fermo_non_sceglie() -> void:
+	var size := tree.root.size
+	tree.root.size = Vector2i(1280, 720)
+	for at: Vector2 in [Vector2(2, 2), Vector2(330, 560), Vector2(330, 432)]:
+		mouse_at(at, Vector2.ZERO)
+		var r := AppRig.new(tree)
+		# Il primo evento arriva prima che le voci siano disposte, come all'apertura della finestra.
+		mouse_at(at, Vector2(1, 1))
+		await idle(8)
+		check(r.focused() == "Gioca da solo", "mouse fermo in %s: attiva '%s'" % [at, r.focused()])
+		r.app.menu.show_host()
+		await idle(4)
+		check(r.focused() == "Avvia partita", "mouse fermo in %s, Ospita: attiva '%s'" % [at, r.focused()])
+		r.app.menu.show_main()
+		await idle(4)
+		var last: Button = r.app.menu.find_children("*", "Button", true, false)[-1]
+		mouse_at(last.get_global_rect().get_center(), Vector2(3, 0))
+		await idle(2)
+		check(r.focused() == "Esci", "mosso sopra una voce la sceglie ('%s')" % r.focused())
+		await r.close()
+	mouse_at(Vector2(1200, 10), Vector2.ZERO)
+	tree.root.size = size
+
+
+func mouse_at(at: Vector2, rel: Vector2) -> void:
+	# Senza finestra vera il puntatore va dichiarato dentro la finestra.
+	tree.root.propagate_notification(Node.NOTIFICATION_WM_MOUSE_ENTER)
+	var e := InputEventMouseMotion.new()
+	e.position = tree.root.get_final_transform() * at
+	e.global_position = e.position
+	e.relative = rel
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+
+func idle(n: int) -> void:
+	for i in n:
+		await tree.process_frame
+
+
+func test_campo_ip() -> void:
+	var r := AppRig.new(tree)
+	r.app.settings.last_ip = "192.168.1.20"
+	r.app.menu.show_join()
+	await idle(2)
+	r.type("10.0.0.7")
+	check(r.app.menu._ip.text == "10.0.0.7", "digitando si sostituisce l'indirizzo precompilato: '%s'" % r.app.menu._ip.text)
+	await r.tap_key(KEY_ESCAPE)
+	check(r.app.menu.screen == "main", "Esc nel campo IP torna indietro alla prima pressione")
+	r.app.menu.show_join()
+	await idle(2)
+	await r.tap(JOY_BUTTON_B)
+	check(r.app.menu.screen == "main", "anche B")
+	r.app.menu.show_join()
+	await idle(2)
+	r.type("300.1.1.1")
+	await r.tap_key(KEY_ENTER)
+	check(r.app.menu.screen == "join" and r.app.menu._error.text.contains("non valido"), "Invio conferma")
+	r.type("1.2.3")
+	check(r.app.menu._ip.text == "1.2.3", "dopo l'errore si riscrive da capo: '%s'" % r.app.menu._ip.text)
+	await r.tap_key(KEY_ESCAPE)
+	check(r.app.menu.screen == "main", "Esc anche dopo un errore")
+	await r.close()
+
+
+func test_ipv6_non_supportato() -> void:
+	var r := AppRig.new(tree)
+	r.app.menu.show_join()
+	for ip: String in ["::1", "fe80::1", "2001:db8::7", " ::1 "]:
+		r.app.menu._ip.text = ip
+		r.app.menu._try_join()
+		check(r.app.session == null and r.app.menu.screen == "join" and r.app.menu._error.text.contains("IPv6"), "messaggio immediato per '%s'" % ip)
+	await r.close()
+
+
 func test_impostazioni_salvate() -> void:
 	DirAccess.remove_absolute(PATH)
 	var s := Settings.new()
@@ -124,7 +200,8 @@ func test_ospita_ed_entra() -> void:
 	var shown := ""
 	for l in host.app.menu.find_children("*", "Label", true, false):
 		shown += l.text + "\n"
-	check(shown.contains(str(GameConfig.PORT)) and shown.contains("router"), "porta e limite del router nel menu")
+	check(GameConfig.PORT == 24567, "porta dei requisiti: %d" % GameConfig.PORT)
+	check(shown.contains("24567") and shown.contains("router"), "porta e limite del router nel menu")
 	for a in Menu.local_addresses():
 		check(shown.contains(a), "indirizzo %s mostrato" % a)
 	host.app.host_game(port)
@@ -147,20 +224,33 @@ func test_ospita_ed_entra() -> void:
 	await busy.close()
 
 
+## L'HUD si aggiorna da solo: a ogni fotogramma mostra lo stato del fotogramma prima o di adesso.
 func test_hud() -> void:
 	var r := AppRig.new(tree)
 	await r.solo()
 	r.key(KEY_W, true)
 	r.key(KEY_SHIFT, true)
+	var was := []
+	var fuels := {}
+	var speeds := {}
+	var draws := [0]
+	r.app.hud.draw.connect(func() -> void: draws[0] += 1)
 	for i in 90:
 		if i in [20, 26]:
 			r.key(KEY_SPACE, true)
 		if i in [22]:
 			r.key(KEY_SPACE, false)
 		await tree.process_frame
-		r.app.hud.refresh()
-		check(r.app.hud.fuel_shown == r.state().fuel, "carburante uguale alla simulazione")
-		check(r.app.hud.speed_text == "%.1f" % r.state().horizontal_speed(), "velocità uguale alla simulazione")
+		# Qui la simulazione è già avanzata, l'HUD no: deve valere quanto letto un fotogramma fa.
+		var shown := [r.app.hud.fuel_shown, r.app.hud.speed_text]
+		var now := [r.state().fuel, "%.1f" % r.state().horizontal_speed()]
+		if i > 0 and not check(shown[0] in [was[0], now[0]] and shown[1] in [was[1], now[1]], "fotogramma %d: mostra %s, simulazione %s poi %s" % [i, shown, was, now]):
+			break
+		was = now
+		fuels[shown[0]] = true
+		speeds[shown[1]] = true
+	check(fuels.size() > 10 and speeds.size() > 5, "valori cambiati durante la prova (%d, %d)" % [fuels.size(), speeds.size()])
+	check(draws[0] >= 85, "ridisegnato a ogni fotogramma (%d su 90)" % draws[0])
 	for k: Key in [KEY_W, KEY_SHIFT, KEY_SPACE]:
 		r.key(k, false)
 	await r.close()
@@ -178,10 +268,20 @@ func test_visuale() -> void:
 	near(rad_to_deg(r.app.view.target_roll(s)), -10.0, 0.01, "muro a sinistra: inclina a destra")
 	s.wall_n = Vector3.LEFT
 	near(rad_to_deg(r.app.view.target_roll(s)), 10.0, 0.01, "muro a destra: inclina a sinistra")
-	r.app.view._roll = deg_to_rad(10.0)
-	for i in 12:
-		r.app.view._update_camera(1.0 / 60.0, 1.0)
-	near(r.app.view._roll, 0.0, 0.001, "dritta dopo 0,2 s")
+	# Andata e ritorno in 0,2 s: a metà strada dopo 0,1 s, non prima e non dopo.
+	var st := r.state()
+	st.wall_n = Vector3.LEFT
+	r.app.view._roll = 0.0
+	for goal: float in [10.0, 0.0]:
+		st.mode = PlayerState.Mode.WALL if goal > 0.0 else PlayerState.Mode.GROUND
+		var rolls := []
+		for i in 12:
+			r.app.view._update_camera(1.0 / 60.0, 1.0)
+			rolls.append(rad_to_deg(r.app.view._roll))
+		near(rolls[5], 5.0, 0.5, "inclinazione dopo 0,1 s verso %.0f°" % goal)
+		check(absf(rolls[9] - goal) > 1.0, "non ancora arrivata dopo 0,17 s (%.1f°)" % rolls[9])
+		near(rolls[11], goal, 0.01, "inclinazione dopo 0,2 s")
+		near(rad_to_deg(r.app.view.camera.rotation.z), goal, 0.01, "applicata alla telecamera")
 	await r.close()
 
 
