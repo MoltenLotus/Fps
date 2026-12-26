@@ -10,8 +10,8 @@ const BUS := "Effetti"
 
 ## Precedenza e volume (dB). A voci finite un suono ne scaccia solo uno di precedenza minore o uguale.
 const PRIORITY := {"sparo": 5, "uccisione": 4, "morte": 4, "danno": 4, "colpo": 4, "ricomparsa": 3, "fine": 4, "inizio": 3,
-		"jetpack~": 2, "scivolata~": 2, "muro~": 2, "passo": 0, "salto": 1, "atterraggio": 1}
-const LEVEL := {"sparo": -5.0, "colpo": -11.0, "colpo_testa": -9.0, "uccisione": -7.0, "danno": -6.0, "morte": -5.0, "ricomparsa": -11.0, "passo": -21.0, "salto": -17.0,
+		"jetpack~": 2, "scivolata~": 2, "muro~": 2, "passo": 0, "salto": 1, "atterraggio": 1, "scavalca": 2, "arrampica": 2}
+const LEVEL := {"sparo": -5.0, "colpo": -11.0, "colpo_testa": -9.0, "uccisione": -7.0, "danno": -6.0, "morte": -5.0, "ricomparsa": -11.0, "passo": -21.0, "salto": -17.0, "scavalca": -14.0, "arrampica": -13.0,
 		"atterraggio": -14.0, "jetpack~": -13.0, "scivolata~": -15.0, "muro~": -17.0, "vuoto": -14.0, "cambio": -16.0, "caricatore_via": -14.0, "caricatore_dentro": -12.0,
 		"otturatore": -13.0, "pompa": -11.0, "cartuccia": -15.0, "fine": -9.0, "inizio": -13.0}
 

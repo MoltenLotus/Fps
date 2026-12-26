@@ -32,6 +32,8 @@ const LIST := {
 	"passo_3": ["_step", {"len": 0.13, "seed": 53}],
 	"passo_4": ["_step", {"len": 0.13, "seed": 54}],
 	"salto": ["_cloth", {"len": 0.24, "seed": 55}],
+	"scavalca": ["_heave", {"len": 0.22, "low": 125.0, "cut": 2600.0, "hand": 0.030, "seed": 57}],
+	"arrampica": ["_heave", {"len": 0.29, "low": 72.0, "cut": 1500.0, "hand": 0.050, "seed": 58}],
 	"atterraggio": ["_thump", {"len": 0.24, "from": 130.0, "to": 55.0, "t": 0.050, "noise": 0.7, "cut": 1100.0, "seed": 56}],
 	"jetpack~": ["_burn", {"len": 1.0, "cut": 1100.0, "rumble": 0.55, "hiss": 0.22, "seed": 61}],
 	"scivolata~": ["_burn", {"len": 0.8, "cut": 2100.0, "rumble": 0.25, "hiss": 0.35, "grit": 0.7, "seed": 62}],
@@ -113,6 +115,7 @@ static func samples(key: String) -> PackedFloat32Array:
 		"_rise": _rise(out, o)
 		"_step": _step(out, o)
 		"_cloth": _cloth(out, o)
+		"_heave": _heave(out, o)
 		"_burn": return _finish(_burn(out, o), true)
 		"_brass": _brass(out, o)
 	return _finish(out, false)
@@ -338,6 +341,26 @@ static func _cloth(x: PackedFloat32Array, o: Dictionary) -> void:
 		a += 0.22 * (rng.randf() * 2.0 - 1.0 - a)
 		b += 0.04 * (a - b)
 		x[i] = (a - b) * (exp(-t / 0.012) * 0.8 + sin(PI * minf(t / 0.2, 1.0)) * 0.45) + sin(TAU * (120.0 - 120.0 * t) * t) * exp(-t / 0.025) * 0.6
+
+
+## Mano che si appoggia al bordo e stoffa che striscia mentre il corpo passa.
+static func _heave(x: PackedFloat32Array, o: Dictionary) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = o.seed
+	var k := _k(o.cut)
+	var low: float = o.low
+	var hand: float = o.hand
+	var length: float = o.len
+	var a := 0.0
+	var b := 0.0
+	for i in x.size():
+		var t := i / float(RATE)
+		a += k * (rng.randf() * 2.0 - 1.0 - a)
+		b += 0.03 * (a - b)
+		var rub := pow(sin(PI * minf(t / length, 1.0)), 0.8) * (0.8 + 0.2 * sin(t * 70.0))
+		var u := t - hand
+		var press := sin(TAU * low * u) * exp(-u / 0.030) * minf(u * 700.0, 1.0) + (a - b) * exp(-u / 0.007) * 1.4 if u > 0.0 else 0.0
+		x[i] = (a - b) * rub * 0.55 + press * 0.9
 
 
 ## Rumori continui: si calcola un pezzo in più e lo si fonde con l'inizio, così il giro non si sente.

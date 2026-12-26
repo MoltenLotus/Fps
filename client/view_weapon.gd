@@ -13,6 +13,8 @@ const HIP := {
 }
 const ELBOW_R := Vector3(0.24, -0.46, 0.16)
 const ELBOW_L := Vector3(-0.30, -0.44, 0.02)
+const CLIMB_IN := 0.09 ## L'arma si abbassa e la mano sinistra va al bordo...
+const CLIMB_OUT := 0.13 ## ...poi tutto torna in posizione.
 
 signal cue(sound: String) ## Rumori dell'arma, a tempo con l'animazione.
 
@@ -43,6 +45,8 @@ var _sway := Vector2.ZERO
 var _look := Vector2.INF
 var _sprint := 0.0
 var _slide := 0.0
+var _climb := 0.0 ## Mani occupate a scavalcare o arrampicarsi, da 0 a 1.
+var _ledge := Vector3(-0.2, -0.3, -0.4) ## Mano sinistra sul bordo, rispetto alla telecamera.
 var _walk := 0.0
 var _phase := 0.0
 var _drop := 0.0
@@ -175,6 +179,7 @@ func update(delta: float, c: GameClient, look: Vector2, camera: Camera3D, bob: b
 		_wanted = -1
 		aim = 0.0
 		_ticks = Vector2.ZERO
+		_climb = 0.0
 		return
 	var w := c.cfg.weapons[s.weapon]
 	var draw := _update_shown(s, c.cfg, w)
@@ -186,6 +191,7 @@ func update(delta: float, c: GameClient, look: Vector2, camera: Camera3D, bob: b
 	_kick += _kick_speed * minf(delta, 0.03)
 	var pose := _pose(delta, s, w, draw, look, bob)
 	_gun.transform = pose
+	_reach_ledge(s, camera)
 	var hands := _animate(s, c.cfg, w)
 	_place_arms(hands)
 	scoped = model.scope > 0.0 and aim >= SCOPE_FROM
@@ -231,6 +237,8 @@ func _pose(delta: float, s: PlayerState, w: WeaponDef, lowered: float, look: Vec
 	var sprinting := ground and s.sprinting and s.reload == 0 and s.raise == 0 and s.draw == 0 and speed > 5.5
 	_sprint = move_toward(_sprint, float(sprinting), delta / 0.16)
 	_slide = move_toward(_slide, float(s.mode == PlayerState.Mode.SLIDE), delta / 0.14)
+	var climbing := s.climb != PlayerState.Climb.NONE
+	_climb = move_toward(_climb, float(climbing), delta / (CLIMB_IN if climbing else CLIMB_OUT))
 	_walk = move_toward(_walk, float(ground and speed > 0.8 and bob), delta / 0.2)
 	_drop = lerpf(_drop, clampf(-s.vel.y * 0.004, -0.022, 0.030) if not ground else 0.0, 1.0 - exp(-12.0 * delta))
 	_phase = fmod(_phase + delta * (1.6 + speed * 1.25), TAU * 2.0)
@@ -254,6 +262,8 @@ func _pose(delta: float, s: PlayerState, w: WeaponDef, lowered: float, look: Vec
 	turn3 += Vector3(0.02, 0.05, 0.26) * smoothstep(0.0, 1.0, _slide) * free
 	at += Vector3(_sway.x * 0.25, -_sway.y * 0.25 + _drop, 0) * free
 	turn3 += Vector3(-_sway.y * 0.7, -_sway.x * 0.7, _sway.x * 0.5) * free
+	at += Vector3(0.045, -0.085, 0.03) * smoothstep(0.0, 1.0, _climb)
+	turn3 += Vector3(0.30, 0.30, -0.45) * smoothstep(0.0, 1.0, _climb)
 	# Cambio e ricarica prevalgono sulla mira, che la simulazione annulla.
 	at += Vector3(0.01, -0.26, 0.06) * lowered
 	turn3 += Vector3(-0.75, 0.15, 0.25) * lowered
@@ -281,6 +291,16 @@ func _busy(s: PlayerState, w: WeaponDef) -> float:
 		return 0.0
 	var p := 1.0 - float(s.reload) / w.reload_ticks
 	return smoothstep(0.0, 0.13, p) * (1.0 - smoothstep(0.86, 1.0, p))
+
+
+## La mano sinistra resta sul bordo vero finché è davanti, nel campo visivo dell'arma; superato, spinge in basso.
+func _reach_ledge(s: PlayerState, camera: Camera3D) -> void:
+	if s.climb == PlayerState.Climb.NONE:
+		return
+	var p := camera.global_transform.affine_inverse() * (ClimbSim.ledge(s) + Vector3(0, 0.02, 0))
+	var k := tan(deg_to_rad(FOV * 0.5)) / tan(deg_to_rad(camera.fov * 0.5))
+	var ahead := smoothstep(0.10, 0.50, -p.z)
+	_ledge = Vector3(clampf(p.x * k - 0.16, -0.24, -0.10), clampf(p.y * k, lerpf(-0.36, -0.17, ahead), 0.10), -clampf(-p.z, 0.40, 0.58))
 
 
 ## Pompa e otturatore manuale dopo lo sparo: x = arretramento da 0 a 1, y = mano impegnata.
@@ -347,6 +367,9 @@ func _animate(s: PlayerState, cfg: GameConfig, w: WeaponDef) -> Array[Transform3
 	_action.position = Vector3(0, 0, model.action_travel * back)
 	if model.support_moves:
 		left.origin.z += model.action_travel * back
+	if _climb > 0.0:
+		var palm := Basis(Vector3(0, 0, -1), Vector3(0, -1, 0), Vector3(-1, 0, 0)).rotated(Vector3.UP, 0.75)
+		left = left.interpolate_with(_gun.transform.affine_inverse() * Transform3D(palm, _ledge), smoothstep(0.0, 1.0, _climb))
 	_magazine.transform = mag
 	_right.transform = right
 	_left.transform = left

@@ -1,7 +1,7 @@
 extends SceneTree
 ## Schermate di armi, sagome ed effetti, per il controllo a occhio:
 ##   xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 -s tests/shots_armi.gd -- /tmp/shots_armi [gruppo...]
-## Gruppi: modelli, prima, sagome, morte, effetti, partita. Senza gruppi: tutti.
+## Gruppi: modelli, prima, sagome, manovre, morte, effetti, partita. Senza gruppi: tutti.
 
 var dir := "/tmp/shots_armi"
 
@@ -15,7 +15,7 @@ func _run() -> void:
 	if args.size() > 0:
 		dir = args[0]
 	DirAccess.make_dir_recursive_absolute(dir)
-	for group: String in ["modelli", "prima", "sagome", "morte", "effetti", "partita"]:
+	for group: String in ["modelli", "prima", "sagome", "manovre", "morte", "effetti", "partita"]:
 		if (args.size() < 2 or group in args.slice(1)) and has_method("_" + group):
 			await call("_" + group)
 	quit()
@@ -116,6 +116,60 @@ func _sagome() -> void:
 				p[0].queue_free()
 	stage.queue_free()
 	await process_frame
+
+
+## Scavalcare e arrampicarsi: la sagoma a tre momenti della manovra, poi la vista di chi la fa.
+func _manovre() -> void:
+	var climbs := {"cassa": [Vector3(5.2, 0.01, 4.5), Vector3.RIGHT], "muretto": [Vector3(-10.2, 0.01, 5), Vector3.RIGHT]}
+	for name: String in climbs:
+		var stage := _studio()
+		var rig := SimRig.arena(climbs[name][0])
+		rig.face(climbs[name][1])
+		rig.run(12, SimRig.FWD, SimRig.S)
+		rig.until(func() -> bool: return rig.s.climb != PlayerState.Climb.NONE, 60, SimRig.FWD, SimRig.S | SimRig.J)
+		var length := rig.s.climb_ticks
+		var a := RemoteAvatar.new(2)
+		stage.add_child(a)
+		a.ledge = ClimbSim.ledge(rig.s)
+		var from: Vector3 = rig.s.pos + Vector3(0.3, 1.1, 0)
+		_camera(stage, from + Vector3(1.9, 0.7, -3.4 if name == "muretto" else 3.4), from + Vector3(0.3, 0.35, 0), 46)
+		while rig.s.climb != PlayerState.Climb.NONE:
+			a.apply(_of(rig.s), 1.0 / 60.0)
+			if (length - rig.s.climb_ticks) % 6 == 5:
+				await _shot("manovre_sagoma_%s_%02d" % [name, length - rig.s.climb_ticks], 1)
+			rig.step(SimRig.FWD, SimRig.S)
+		stage.queue_free()
+		await process_frame
+	var app := await _start_app()
+	for name: String in climbs:
+		await _place(app, climbs[name][0], climbs[name][0] + climbs[name][1] * 5.0 + Vector3(0, 1.3, 0))
+		app.set_physics_process(false)
+		app.view.set_process(false)
+		var c := app.session.client
+		c.state.respawn(climbs[name][0])
+		app.player_input.yaw = -PI * 0.5
+		app.player_input.pitch = -0.1
+		var n := 0
+		var i := 0
+		while i < 70 and n < 45:
+			i += 1
+			var close := c.state.pos.distance_to(climbs[name][0]) > (0.9 if name == "cassa" else 0.6)
+			c.sim.step(c.state, PlayerCmd.make(SimRig.FWD, app.player_input.yaw, app.player_input.pitch, SimRig.J if close else 0))
+			c.previous_pos = c.state.pos
+			await _hold(app, "", 1, 1.0 / 60.0)
+			if c.state.climb != PlayerState.Climb.NONE or n > 0:
+				if n % 5 == 1:
+					await _shot("manovre_vista_%s_%02d" % [name, n], 1)
+				n += 1
+		app.view.set_process(true)
+		app.set_physics_process(true)
+	app.stop_game()
+	app.queue_free()
+	await process_frame
+
+
+func _of(s: PlayerState) -> Protocol.RemoteView:
+	return _view(s.mode, 0.0, {"climb": s.climb, "pos": s.pos, "vel": s.vel, "yaw": -PI * 0.5, "crouched": s.crouched})
 
 
 ## Caduta di uno stesso giocatore a istanti diversi.

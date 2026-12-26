@@ -4,6 +4,7 @@ extends Node3D
 ## legge lo stato e gli eventi di GameClient, non cambia nulla (a parte `client.shown`).
 
 const DEATH_TURN := 6.0 ## Rapidità con cui la visuale si gira verso chi ha ucciso.
+const CLIMB_SOUND_GAP := 0.3 ## Ripresa prima di così verso lo stesso arrivo, è la stessa manovra dopo una correzione.
 const PAUSE_AFTER := 0.25 ## Simulazione ferma da tanto: anche i suoni si fermano.
 
 var client: GameClient
@@ -30,6 +31,8 @@ var _death_look := Vector2.INF ## Sguardo da morti: imbardata, beccheggio.
 var _mode := PlayerState.Mode.GROUND
 var _fall := 0.0
 var _stride := 0.0
+var _climb_to := Vector3.INF ## Arrivo dell'ultima manovra sentita.
+var _since_climb := 0.0
 var _was := {} ## id -> ultima vista di ogni remoto, per i suoni.
 var _rng := RandomNumberGenerator.new()
 var _warm: RemoteAvatar
@@ -118,7 +121,8 @@ func _update_camera(delta: float, fraction: float) -> void:
 	_last_y = pos.y
 	_step_offset *= exp(-14.0 * delta)
 	var eye := client.cfg.crouch_eye if s.crouched else client.cfg.stand_eye
-	_eye = lerpf(_eye, eye, 1.0 - exp(-16.0 * delta))
+	# Durante una manovra il corpo sale già: ci si rialza con più calma.
+	_eye = lerpf(_eye, eye, 1.0 - exp(-(16.0 if s.climb == PlayerState.Climb.NONE else 5.0) * delta))
 	_roll = move_toward(_roll, target_roll(s), deg_to_rad(GameConfig.WALL_TILT_DEG) / GameConfig.WALL_TILT_TIME * delta)
 	var bob := _update_bob(delta, s)
 	var right := Vector3(cos(player_input.yaw), 0, -sin(player_input.yaw))
@@ -208,9 +212,29 @@ func _update_avatars(delta: float, fraction: float) -> void:
 		if v.dead and is_nan(avatar.floor_y):
 			var ground := client.sim.world.ray(v.pos + Vector3(0, 0.1, 0), v.pos + Vector3(0, -30, 0), SimWorld.LAYER_SOLID)
 			avatar.floor_y = ground.position.y if not ground.is_empty() else v.pos.y
+		if v.climb == PlayerState.Climb.NONE:
+			avatar.ledge = Vector3.INF
+		elif not avatar.ledge.is_finite():
+			avatar.ledge = _ledge_near(v)
 		avatar.apply(v, delta)
 		_remote_sounds(id, v)
 		_was[id] = v
+
+
+## Il bordo a cui si aggrappa un altro giocatore, per le mani della sagoma.
+func _ledge_near(v: Protocol.RemoteView) -> Vector3:
+	var world := client.sim.world
+	var dir := Vector3(v.vel.x, 0, v.vel.z)
+	dir = dir.normalized() if dir.length() > 0.5 else Vector3.FORWARD.rotated(Vector3.UP, v.yaw)
+	for ahead: float in [0.5, 0.8, 1.1, 1.4]:
+		var at := v.pos + dir * ahead
+		var top := world.ray(at + Vector3(0, 2.0, 0), at + Vector3(0, 0.03, 0), SimWorld.LAYER_SOLID)
+		if not top.is_empty():
+			var level := Vector3(0, top.position.y - 0.03 - v.pos.y, 0)
+			var wall := world.ray(v.pos + level, at + level, SimWorld.LAYER_SOLID)
+			var edge: Vector3 = wall.position if not wall.is_empty() else at
+			return Vector3(edge.x, top.position.y, edge.z) + dir * 0.06
+	return v.pos + dir * 0.6 + Vector3(0, 1.2, 0)
 
 
 # --- Eventi ---
@@ -271,6 +295,12 @@ func _on_killed(k: Protocol.Kill) -> void:
 func _own_sounds(delta: float) -> void:
 	var s := client.state
 	var alive := not s.dead and not s.frozen
+	_since_climb += delta
+	if s.climb != PlayerState.Climb.NONE:
+		if _since_climb > CLIMB_SOUND_GAP or _climb_to.distance_to(s.climb_to) > 0.5:
+			audio.play(_climb_key(s.climb), 0.0, _rng.randf_range(0.95, 1.05))
+		_climb_to = s.climb_to
+		_since_climb = 0.0
 	audio.loop("jetpack~", alive and s.jet_on)
 	audio.loop("scivolata~", alive and s.mode == PlayerState.Mode.SLIDE)
 	audio.loop("muro~", alive and s.mode == PlayerState.Mode.WALL)
@@ -279,7 +309,7 @@ func _own_sounds(delta: float) -> void:
 		_fall = 0.0
 		return
 	if s.mode != _mode:
-		if s.mode == PlayerState.Mode.AIR and s.vel.y > 3.0:
+		if s.mode == PlayerState.Mode.AIR and s.vel.y > 3.0 and s.climb == PlayerState.Climb.NONE:
 			audio.play("salto")
 		elif s.mode != PlayerState.Mode.AIR and _mode == PlayerState.Mode.AIR and _fall < -3.0:
 			audio.play("atterraggio", clampf(-_fall - 12.0, -6.0, 6.0))
@@ -292,6 +322,10 @@ func _own_sounds(delta: float) -> void:
 		if _stride > (2.1 if s.sprinting else 1.75):
 			_stride = 0.0
 			audio.play("passo_%d" % _rng.randi_range(1, 4), -7.0 if s.crouched else (2.0 if s.sprinting else 0.0), _rng.randf_range(0.93, 1.07))
+
+
+static func _climb_key(kind: PlayerState.Climb) -> String:
+	return "scavalca" if kind == PlayerState.Climb.VAULT else "arrampica"
 
 
 func _remote_step(id: int, at: Vector3, speed: float) -> void:
@@ -310,7 +344,10 @@ func _remote_sounds(id: int, v: Protocol.RemoteView) -> void:
 	if v.teleports != old.teleports:
 		audio.play_at("ricomparsa", at, id, 3.0)
 		return
-	if v.mode == PlayerState.Mode.AIR and old.mode != v.mode and v.vel.y > 3.0:
+	if v.climb != PlayerState.Climb.NONE:
+		if v.climb != old.climb:
+			audio.play_at(_climb_key(v.climb), at, id, 6.0)
+	elif v.mode == PlayerState.Mode.AIR and old.mode != v.mode and v.vel.y > 3.0:
 		audio.play_at("salto", at, id, 6.0)
 	elif old.mode == PlayerState.Mode.AIR and v.mode != old.mode and old.vel.y < -3.0:
 		audio.play_at("atterraggio", v.pos, id, 6.0)

@@ -14,6 +14,7 @@ signal footstep(at: Vector3, speed: float)
 var weapon_index := -1
 var model: WeaponModels.Model
 var cfg := GameConfig.new() ## Per le quote della testa; GameView mette quella della partita.
+var ledge := Vector3.INF ## Bordo a cui ci si aggrappa, nel mondo; INF = davanti al petto.
 var floor_y := NAN ## Dove cade chi muore in volo; NAN = sul posto.
 
 var _skeleton := Skeleton3D.new()
@@ -172,13 +173,17 @@ func _alive(v: Protocol.RemoteView, delta: float) -> void:
 	var dir := flat.normalized() * (-1.0 if back else 1.0) if speed > 0.4 else Vector2(0, 1)
 	var course := clampf(atan2(dir.x, dir.y), -1.3, 1.3)
 	var want := {"head": 0.0, "lean": 7.0 + 13.0 * run * (-0.3 if back else 1.0), "side": 0.0, "pelvis": 0.4, "blade": 24.0, "hips": -course * 0.65, "stride": minf(speed / 1.5, 1.0) if ground else 0.0,
-			"spread": 0.11, "aim": float(v.aiming), "busy": float(v.reloading), "low": 0.0, "switch": float(v.switching), "air": 0.0, "slide": 0.0, "roll": 0.0}
+			"spread": 0.11, "aim": float(v.aiming), "busy": float(v.reloading), "low": 0.0, "switch": float(v.switching), "air": 0.0, "slide": 0.0, "roll": 0.0, "up": 0.0, "vault": 0.0}
 	if mode == PlayerState.Mode.SLIDE:
 		want.merge({"lean": -17.0, "slide": 1.0, "low": 1.0, "blade": 16.0, "pelvis": 1.0}, true)
 	elif v.crouched:
 		want.merge({"lean": 47.0 + 3.0 * run, "low": 1.0, "blade": 14.0, "pelvis": 0.45, "spread": 0.14}, true)
 		if mode == PlayerState.Mode.AIR:
 			want.air = 0.4
+	elif v.climb == PlayerState.Climb.UP:
+		want.merge({"lean": 13.0, "blade": 2.0, "hips": 0.0, "pelvis": 0.8, "up": 1.0}, true)
+	elif v.climb == PlayerState.Climb.VAULT:
+		want.merge({"lean": 30.0, "blade": -16.0, "hips": 0.0, "roll": -9.0, "pelvis": 0.2, "vault": 1.0}, true)
 	elif mode == PlayerState.Mode.WALL:
 		want.merge({"lean": 12.0, "side": float(v.wall_side), "hips": 0.0, "stride": 1.0, "spread": 0.07, "roll": 9.0 * v.wall_side}, true)
 	elif v.jet_on:
@@ -188,7 +193,7 @@ func _alive(v: Protocol.RemoteView, delta: float) -> void:
 	var first := _pose.is_empty()
 	for key: String in want:
 		# La quota della testa segue in fretta la zona colpibile, il resto con calma.
-		var rate := 30.0 if key == "low" else 14.0
+		var rate := 30.0 if key in ["low", "up", "vault"] else 14.0
 		_pose[key] = want[key] if first else lerpf(_pose[key], want[key], 1.0 - exp(-rate * delta))
 	if absf(_pose.low - want.low) < 0.02:
 		_pose.low = want.low
@@ -271,6 +276,14 @@ func _place_feet(v: Protocol.RemoteView, dir: Vector2, speed: float, run: float)
 			var weight := clampf(p.air / 0.6, 0.0, 1.0)
 			at = at.lerp(tucked.lerp(hanging, clampf((p.air - 0.6) / 0.4, 0.0, 1.0)), weight)
 			pitch = lerpf(pitch, -0.6, weight)
+		if p.up > 0.01:
+			# Un ginocchio al petto, l'altra gamba che spinge.
+			at = at.lerp(hips + (Vector3(-0.13, -0.40, -0.30) if i == 0 else Vector3(0.11, -0.80, 0.16)), p.up)
+			pitch = lerpf(pitch, 0.15 if i == 0 else -0.7, p.up)
+		if p.vault > 0.01:
+			# Gambe raccolte, che passano di lato alla mano appoggiata.
+			at = at.lerp(hips + (Vector3(0.10, -0.36, -0.34) if i == 0 else Vector3(0.27, -0.42, -0.16)), p.vault)
+			pitch = lerpf(pitch, -0.15, p.vault)
 		if p.slide > 0.01:
 			# Gambe distese nel verso della scivolata: una tesa, una piegata sotto.
 			var way := Vector3(v.vel.x, 0, v.vel.z).rotated(Vector3.UP, -v.yaw)
@@ -333,9 +346,18 @@ func _hold_weapon(v: Protocol.RemoteView, chest: Basis, look: float) -> void:
 	butt += aimed * Vector3(0, 0, 0.035 * _kick) + Vector3(0, sin(_phase * TAU * 2.0) * 0.010 * p.stride, 0)
 	var tilt := Basis.from_euler(Vector3(-0.55 * p.switch, 0, -0.32 * p.busy))
 	var hold := Transform3D(aimed * tilt, butt - aimed * tilt * model.butt + Vector3(0, -0.10 * p.switch, 0))
+	if p.up > 0.01:
+		# Appesa al fianco destro: servono entrambe le mani.
+		var hip := _bones[BodyModel.PELVIS] * Vector3(0.24, 0.12, 0.02)
+		hold = hold.interpolate_with(Transform3D(Basis.from_euler(Vector3(-1.25, 0.10, 0.0)), hip), p.up)
+	elif p.vault > 0.01:
+		hold = hold.interpolate_with(Transform3D(aimed * Basis.from_euler(Vector3(0.45, 0.35, -0.35)), hold.origin + Vector3(0.05, 0.02, -0.02)), p.vault)
 	_weapon.transform = hold
 	var grip := Basis(Vector3.RIGHT, Vector3(0, 0.30, 0.95).normalized(), Vector3(0, -0.95, 0.30).normalized())
-	_solve_arm(1, chest, hold * Vector3(0.012, -0.030, 0.088), hold.basis * grip, Vector3(0.65, -0.75, 0.2))
+	var ledge_at := to_local(ledge) if ledge.is_finite() else Vector3(0, 1.15, -0.45)
+	var on_ledge := _aim_down(Vector3(0, -0.35, -1), Vector3.UP)
+	_solve_arm(1, chest, (hold * Vector3(0.012, -0.030, 0.088)).lerp(ledge_at + Vector3(0.21, 0.05, 0.08), p.up),
+			(hold.basis * grip).orthonormalized().slerp(on_ledge, p.up), Vector3(0.65, -0.75, 0.2))
 	var rest := Vector3(0, model.support.y, maxf(model.support.z, -0.34)) + Vector3(-0.030, -0.040, 0.072)
 	if p.busy > 0.05:
 		# Mano dal caricatore alla cintura e ritorno.
@@ -346,7 +368,9 @@ func _hold_weapon(v: Protocol.RemoteView, chest: Basis, look: float) -> void:
 		rest.z += 0.07 * _kick
 	var y := Vector3(-0.45, -0.30, 0.84).normalized()
 	var x := (Vector3.UP - y * y.y).normalized()
-	_solve_arm(0, chest, hold * rest, hold.basis * Basis(x, y, x.cross(y)), Vector3(-0.55, -0.85, 0.1))
+	var free: float = maxf(p.up, p.vault)
+	_solve_arm(0, chest, (hold * rest).lerp(ledge_at + Vector3(-0.21, 0.05, 0.08), free),
+			(hold.basis * Basis(x, y, x.cross(y))).orthonormalized().slerp(on_ledge, free), Vector3(-0.55, -0.85, 0.1))
 
 
 func _solve_arm(i: int, chest: Basis, wrist: Vector3, hand: Basis, pole: Vector3) -> void:

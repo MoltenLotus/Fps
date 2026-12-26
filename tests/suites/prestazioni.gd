@@ -110,6 +110,36 @@ func test_server_sette_bot() -> void:
 		server.close()
 
 
+## R44: in volo davanti a una parete alta con il salto tenuto, il passo costa al massimo il 25% in
+## più che con le manovre spente. Le due misure si alternano, così il resto del PC pesa su entrambe.
+func test_presa_in_volo_leggera() -> void:
+	var rigs: Array[SimRig] = []
+	for on: bool in [true, false]:
+		var r := SimRig.new([ArenaData.box("wall", Vector3(-20, 0, -2), Vector3(20, 60, -0.45))])
+		if not on:
+			r.cfg.climb_fall_speed = -1000.0 # Nessuna velocità ammessa: non si cerca mai.
+		rigs.append(r)
+	var best := [INF, INF]
+	var cmd := PlayerCmd.make(Vector2(0, 1), 0.0, 0.0, PlayerCmd.JUMP)
+	for round_ in 300:
+		for k in 2:
+			var r := rigs[(k + round_) % 2]
+			r.place(Vector3(0, 0.01, 0))
+			r.s.pos.y = 20.0
+			r.s.mode = PlayerState.Mode.AIR
+			r.s.coyote = 0
+			r.s.fuel = 0.0
+			r.s.prev_buttons = PlayerCmd.JUMP
+			var t0 := Time.get_ticks_usec()
+			for i in 16: # Finché cade sotto i 6 m/s: oltre non si cerca nemmeno.
+				r.sim.step(r.s, cmd)
+			best[(k + round_) % 2] = minf(best[(k + round_) % 2], Time.get_ticks_usec() - t0)
+	check(rigs[0].world.queries > rigs[1].world.queries + 300 * 16 / 2, "le manovre attive cercano davvero il bordo")
+	var extra: float = best[0] / best[1] - 1.0
+	check(extra <= 0.25, "costo in più: %.0f%% (%.1f contro %.1f µs per passo)" % [extra * 100, best[0] / 16.0, best[1] / 16.0])
+	note("in volo davanti a una parete, salto tenuto: %.1f µs per passo, %.1f senza manovre (%+.0f%%)" % [best[0] / 16.0, best[1] / 16.0, extra * 100])
+
+
 func test_memoria_statica() -> void:
 	var r := AppRig.new(tree)
 	await r.solo()
