@@ -1,0 +1,242 @@
+# Requisiti, parte 2: armi, vita e bot
+## 1. Scopo
+La parte 1 ha dato il movimento in un'arena condivisa. La parte 2 la trasforma in una **partita vera**: tre armi, danni, morte e ricomparsa, punteggio e avversari controllati dal computer, da soli o in rete.
+È finita quando si gioca una partita completa da soli contro i bot e tra due PC Windows con i bot, tutti i test (vecchi e nuovi) passano e il committente approva la sensazione delle armi.
+
+Decisioni già prese: tre armi nella prima versione; budget zero; nomi, modelli e suoni originali; aspetto adulto, né infantile né a cubetti.
+
+**Convenzioni**: quelle della parte 1 ([REG], tolleranze, "latenza" andata e ritorno). Inoltre:
+- 1 passo = 1/60 s. Le durate si arrotondano al passo più vicino.
+- "Tempo per uccidere" = dal primo colpo a quello mortale, tutti a segno, su un bersaglio con vita piena.
+- "In volo" = in aria, col jetpack, sul muro o in scivolata. "In movimento" = a terra, oltre 1 m/s, non in scivolata.
+
+**Cosa cambia della parte 1.** Tutto il resto resta valido. Scatto e scivolata sono in revisione altrove: qui valgono le loro regole più recenti e nessun numero dipende dalla durata della scivolata o da come si accende lo scatto.
+
+| Parte 1 | Modifica |
+|---|---|
+| R2 | anche sparare e mirare sospendono lo sprint a terra (R20); in mira a terra si va a 3,5 m/s |
+| R8 | la scelta del punto di partenza segue R23; chi cade sotto -10 m conta una morte, ma ricompare sempre entro 1 s |
+| R9 | nuovi comandi (R29) |
+| R10 | "Gioca da solo" e "Ospita" chiedono i bot (R26); nuove impostazioni (R33); la pausa in solitaria ferma tutto |
+| R11 | HUD esteso (R31); il punto centrale diventa un mirino |
+| R13 | la versione di rete sale di uno rispetto a quella in uso al momento dell'unione; un bot non occupa mai il posto di un umano |
+| R14 | il client invia anche arma richiesta e istante mostrato (R24); la sagoma mostra l'arma e segue i volumi di R21 |
+| R15 | i limiti valgono anche sparando; lo spostamento dovuto a una ricomparsa non è una correzione |
+| R16 | gli stessi limiti, ora con armi e 7 bot (R34) |
+| R17 | i comandi registrati cambiano formato: le registrazioni della parte 1 si convertono o si rigenerano |
+| 7, Fuori ambito | armi, danni, vita, bot, punteggi e suoni essenziali entrano; il resto è al punto 9 |
+
+## 2. Armi
+**R18. Tre armi come dati**: ognuno le ha tutte e tre, con munizioni di riserva infinite. Si comincia con il fucile d'assalto; dopo una morte si conserva l'ultima arma usata, con tutti i caricatori pieni.
+
+| Valore [REG] | Fucile d'assalto | Fucile a pompa | Fucile di precisione |
+|---|---|---|---|
+| Uso | medio raggio, automatico | vicino, un colpo per pressione | lontano, un colpo per pressione |
+| Danno al corpo | 20 | 8 pallini da 15 | 80 |
+| Danno alla testa | ×1,5 | ×1 | ×2 |
+| Calo con la distanza (lineare) | da 20 a 15 tra 20 e 45 m | da 15 a 5 per pallino tra 6 e 16 m | nessuno |
+| Cadenza | 1 colpo ogni 0,10 s (6 passi) | ogni 0,80 s (48 passi) | ogni 1,20 s (72 passi) |
+| Caricatore | 30 | 6 | 5 |
+| Ricarica completa | 2,0 s | 2,4 s | 2,6 s |
+| Dispersione da fermo / in movimento / in volo | 1,0° / 1,6° / 2,2° | 3,0° / 3,0° / 3,5° | 3,0° / 4,0° / 5,0° |
+| Dispersione in mira, a terra / in volo | 0,2° / 0,6° | 2,5° / 3,0° | 0° / 0,4° |
+| Rinculo per colpo, verso l'alto | 0,35° (più al massimo 0,15° di lato) | 3,0° | 4,0° |
+| Ritorno del rinculo | 12°/s | 10°/s | 8°/s |
+| Tempo di mira | 0,20 s | 0,20 s | 0,35 s |
+| Zoom | 1,3× | 1,1× | 4× |
+| Alzare l'arma uscendo dallo sprint | 0,15 s | 0,15 s | 0,25 s |
+| Tempo per impugnarla | 0,40 s | 0,40 s | 0,50 s |
+
+- La dispersione è il semiangolo del cono; per il fucile a pompa è il cono dei pallini. Portata massima 100 m. Colpi istantanei, senza caduta; geometria e confini li fermano, i giocatori no: un colpo ferisce solo il primo giocatore che incontra.
+- Il danno, dopo calo e testa, si arrotonda all'intero più vicino (la metà verso l'alto).
+- Lo zoom divide la tangente di metà campo visivo: il fucile di precisione passa da 100° a circa 33° in orizzontale.
+- **Quarta arma**: basta una nuova riga di dati, con modello e suoni indicati nella riga (se mancano, si usano quelli predefiniti). Un test ne aggiunge una senza toccare altro codice e verifica simulazione, rete, HUD, cambio arma e bot. Limite del formato: 8 armi.
+- I valori delle armi del server si impongono ai client all'ingresso; valori assurdi si rifiutano con un messaggio.
+
+**R19. Tempi per uccidere attesi** (vita 100, senza rigenerazione)
+
+| Arma | Al corpo | Alla testa |
+|---|---|---|
+| Fucile d'assalto, fino a 20 m | 5 colpi, 0,40 s | 4 colpi, 0,30 s |
+| Fucile d'assalto, da 45 m | 7 colpi, 0,60 s | 5 colpi, 0,40 s |
+| Fucile a pompa, fino a 6 m, a terra | 1 colpo (bastano 7 pallini su 8) | uguale |
+| Fucile a pompa, a 10 m | almeno 2 colpi, 0,80 s | uguale |
+| Fucile di precisione, a ogni distanza | 2 colpi, 1,20 s | 1 colpo, immediato |
+
+Il risultato "1 colpo" del fucile a pompa vale mirando al centro del busto (1,0 m dai piedi) di un bersaglio in piedi; in volo fino a 5 m.
+
+**R20. Sparare muovendosi**
+- Si spara e si mira in ogni stato: a terra, abbassati, in aria, col jetpack, in scivolata e sul muro. In volo né lo sparo né la mira cambiano traiettoria, velocità, durata o carburante.
+- **In sprint a terra** sparo e mira hanno la precedenza: si torna alla corsa normale, l'arma si alza (tabella) e poi parte il colpo. Un tocco breve non va perso: il colpo parte comunque.
+- Il comando di scatto resta acceso. Rilasciati sparo e mira, dopo 0,2 s [REG] lo sprint riprende da solo se si avanza ancora.
+- Il ritardo di alzata vale solo uscendo dallo sprint a terra. In salto, scivolata e sul muro si spara subito, e un tasto già tenuto all'atterraggio non lo fa ripartire. Ricaricare non toglie lo sprint.
+- In mira a terra: 3,5 m/s [REG], o la velocità da abbassato se minore. La dispersione di mira vale solo a mira completata; prima vale quella normale.
+
+**R21. Regole di sparo**
+- In ogni passo prima si muove il giocatore, poi si calcola il colpo, dagli occhi e lungo lo sguardo più rinculo e dispersione. Lo sguardo finale resta entro ±89°.
+- Una pressione fino a 0,1 s prima che l'arma sia pronta vale appena lo è [REG]. Tenere premuto ripete solo con l'arma automatica.
+- **Dispersione ripetibile**: la direzione di ogni colpo e pallino dipende solo da giocatore, arma, numero progressivo del colpo e numero del pallino. Client e server ottengono la stessa entro 0,01°. Su 10.000 colpi nessuno esce dal cono, e la media dista dal centro meno del 5% del semiangolo.
+- **Rinculo**: fa parte della simulazione, come il carburante. Si accumula fino a 3,5° (4,0° per il fucile di precisione), inizia a tornare 0,12 s dopo l'ultimo colpo e si vede nella telecamera [REG].
+- **Ricarica**: con il tasto, se il caricatore non è pieno, o da sola quando è vuoto. Le munizioni arrivano tutte alla fine. Cambio arma e morte la annullano senza dare munizioni.
+- **Cambio arma**: disponibile sempre, tranne da morti; durante il cambio non si spara. Più richieste ravvicinate: vale l'ultima. Le munizioni di ogni arma si conservano.
+- **Zone colpibili** [REG]: corpo = capsula di raggio 0,32 m dai piedi fino a 1,45 m; testa = sfera di raggio 0,17 m centrata a 1,62 m. Da abbassati o in scivolata: corpo fino a 0,66 m, testa centrata a 0,83 m. Se un colpo le attraversa entrambe vale la testa.
+- **Si colpisce ciò che si vede**: in ogni posa il centro della testa disegnata dista al massimo 0,10 m da quello della zona colpibile. Le pose attuali vanno adattate: da corsa e da abbassati oggi non rispettano questo limite.
+
+## 3. Vita e partita
+**R22. Vita e danni**
+- Vita 100. Dopo **4,0 s** senza subire danni si rigenera di 60 punti al secondo: da 1 a 100 in 1,65 s [REG]. Un nuovo danno ferma la rigenerazione.
+- La vita resta tra 0 e 100, sempre intera. Nessun danno da caduta, a sé stessi o da urto.
+- I danni dello stesso passo si applicano tutti insieme alla fine: due giocatori possono uccidersi a vicenda. L'uccisione va a chi ha tolto più vita in quel passo; a parità, all'identificativo più basso.
+
+**R23. Morte e ricomparsa**
+- A vita 0 si muore: niente comandi, danni o collisione con i colpi. La sagoma cade e svanisce in 1 s, senza sangue.
+- Si ricompare da soli dopo **3,0 s** [REG], fermi, con vita, carburante e munizioni pieni.
+- **Scelta del punto**: si scartano quelli con un nemico vivo entro 10 m [REG]; tra i rimasti si preferiscono quelli che nessun nemico vivo vede; tra questi vince il più lontano dal nemico più vicino. Se tutti sono entro 10 m, vince il più lontano. Vale anche per chi entra.
+- **Protezione**: 1,5 s senza subire danni [REG]. Finisce al primo colpo sparato. È visibile agli altri e a chi la possiede.
+
+**R24. Compensazione della latenza**: chi spara colpisce ciò che vede sul proprio schermo.
+- Il client invia solo pulsanti, movimento, sguardo, arma richiesta e **istante del server mostrato** (precisione almeno 1/8 di passo). Mai colpi, bersagli, danni, vita o munizioni: se li dichiara, si ignorano.
+- Il server riporta gli altri giocatori alla posizione e alla posa di quell'istante, al massimo **300 ms** prima [REG]. Un istante futuro, più vecchio o precedente a uno già dichiarato si riporta nei limiti.
+- Con latenza fino a circa 130 ms si mira dritto sul bersaglio. Oltre, bisogna anticiparlo.
+- Conseguenza accettata: si può essere colpiti fino a 300 ms dopo essersi riparati.
+- Non si colpisce chi ora è morto o protetto, né la posizione che aveva prima di ricomparire. Muri e piattaforme sono fissi: nessun colpo li attraversa.
+- **Verifica**: nelle condizioni di R15, mirando al centro del busto mostrato di bersagli in corsa a 7,5 m/s, almeno il **95%** dei colpi a segno sul client lo è anche sul server.
+- Vale anche per chi ospita e in solitaria: anche lì gli altri sono mostrati con 100 ms di ritardo.
+
+**R25. Predizione locale e regole di partita**
+- Suono, lampo, rinculo, tracciante e munizioni rispondono entro 1 passo dal colpo. Il segnale di colpo a segno e le uccisioni compaiono solo con la conferma del server.
+- A parità di comando elaborato, senza morti o ricomparse nel mezzo, munizioni, arma, ricarica e numero del colpo coincidono tra client e server in tutti i passi. Una correzione non fa risentire o rivedere colpi già mostrati.
+- **Tutti contro tutti**: vince chi arriva a **20 uccisioni**; altrimenti si chiude dopo **10 minuti** [REG]. A parità, anche nello stesso passo: meno morti, poi pari merito.
+- Alla fine 10 s di classifica, senza spari, movimento o altre uccisioni; poi nuova partita da sola: punteggi a zero e tutti ricompaiono [REG].
+- Con un solo partecipante è allenamento: niente tempo né fine. Quando arriva il secondo (umano o bot) comincia una partita nuova; se si resta in uno si torna all'allenamento.
+- Chi entra a partita iniziata parte da 0 uccisioni e 0 morti. Chi esce sparisce dalla classifica; le uccisioni degli altri restano.
+- Nomi automatici, senza dati personali: "Giocatore N" e "Bot N"; per sé stessi "Tu".
+
+## 4. Bot
+**R26. Numero e difficoltà**
+- Prima di "Gioca da solo" e di "Ospita" si scelgono bot da **0 a 7** e difficoltà facile, normale o difficile. Predefiniti: 3, normale [REG]; la scelta resta salvata. Tutto con il solo pad.
+- Partecipanti totali al massimo 8: i bot presenti sono il minore tra il numero scelto e 8 meno gli umani. Se entra un umano a partita piena, esce subito il bot con meno uccisioni (a parità, l'identificativo più alto) e l'umano ne prende il posto. Quando un umano esce, il bot torna entro 5 s.
+- "Partita piena" compare solo con 8 umani. Chi si collega non sceglie i bot: decide chi ospita.
+
+**R27. Bot leali**
+- Producono gli stessi comandi dei giocatori ed eseguono la stessa simulazione: stesse velocità, armi, dispersione, rinculo, carburante, vita e tempi. I loro colpi usano le posizioni attuali, senza compensazione.
+- **Vedono** solo entro 110° davanti a sé e con linea libera dagli occhi alla testa o al busto. **Sentono** uno sparo entro 25 m, con un errore di posizione di almeno 3 m, e sanno da che direzione sono colpiti. Ricordano l'ultima posizione vista per 3 s [REG]. Non conoscono vita, munizioni o carburante altrui.
+- **Prova di lealtà**: con gli stessi semi, spostare un nemico mai visto né sentito non cambia nemmeno un comando del bot.
+- Mirano al busto; scelgono l'arma in base alla distanza e ricaricano al riparo o fuori dal combattimento.
+
+| Difficoltà [REG] | Reazione dalla prima vista | Rotazione massima | Colpi a segno* |
+|---|---|---|---|
+| Facile | 0,60 s | 180°/s | 15% (±5 punti) |
+| Normale | 0,35 s | 300°/s | 30% (±5 punti) |
+| Difficile | 0,20 s | 450°/s | 45% (±5 punti) |
+
+\* Fucile d'assalto, bersaglio a 15 m che si sposta di lato a 5 m/s invertendo ogni secondo; almeno 2.000 colpi, semi fissi. Nessun colpo parte mai prima del tempo di reazione.
+
+**R28. Movimento dei bot**: usano salti, jetpack, muri e scivolate per spostarsi e combattere.
+- In 10 minuti simulati con 7 bot: ognuno accende il jetpack almeno 5 volte e scivola almeno 3; in tutto almeno 10 corse sui muri. Insieme visitano suolo, piattaforma media, corridoio e passaggio basso entro 3 minuti.
+- **Non si incastrano**: da vivi, senza nemici in vista, mai più di 3 s entro un cerchio di 1 m; in ogni caso mai più di 6 s. Nessuna uscita dall'arena.
+- Sempre in 10 minuti a difficoltà normale: almeno 20 uccisioni in tutto e almeno 2 bot diversi che ne fanno.
+- Lo stesso seme dà la stessa partita, passo per passo (R17). I percorsi utili sono dati dell'arena, non regole scritte nel bot.
+
+## 5. Comandi, HUD, immagini e suoni
+**R29. Nuovi comandi**: nessuno di quelli della parte 1 cambia posto.
+
+| Azione | Tastiera e mouse | Pad Xbox / PlayStation |
+|---|---|---|
+| Sparare | tasto sinistro | RT / R2 |
+| Mirare (tenere) | tasto destro | LT / L2 |
+| Ricaricare | R | X / Quadrato |
+| Cambiare arma | 1, 2, 3 o rotella | Y / Triangolo (arma successiva) |
+| Classifica (tenere) | Tab | View / Create o touchpad |
+
+- Grilletti: premuti oltre 0,35, rilasciati sotto 0,25 [REG], quindi un solo colpo per tirata. Un tocco più breve di un passo non va perso.
+- In mira la sensibilità di mouse e pad si divide per lo zoom.
+- Perdita del fuoco, pausa e scollegamento del pad rilasciano anche questi comandi. Il clic o il tasto che chiude un menu non fa sparare.
+
+**R30. Aiuto alla mira, solo pad**
+- **Rallentamento**: mirino entro 3° da un nemico visibile entro 40 m: la levetta destra gira al 60%.
+- **Agganciamento leggero**: entro 2°, e solo se una levetta è oltre la zona morta, la visuale segue il 40% dello spostamento angolare del bersaglio, al massimo 30°/s [REG].
+- Mai: scatti verso il bersaglio, sparo automatico, effetto attraverso le pareti o su chi è morto o protetto. A levette ferme la mira non si muove. Si spegne appena arriva un movimento del mouse o un tasto della tastiera.
+- **In rete**: agisce sul client, sulle posizioni mostrate, e modifica lo sguardo prima di creare il comando. Al server arriva uno sguardo normale e R24 riporta i bersagli proprio a quelle posizioni. Danni e dispersione non cambiano.
+- Voce "Aiuto alla mira (pad)" in Impostazioni, accesa di default. Spento, i comandi sono identici a quelli senza questa funzione.
+
+**R31. HUD**, in italiano. Leggibile a 1280×720 e 1920×1080; nessun elemento copre il mirino, il contatore FPS o un altro elemento.
+- **Mirino**: l'apertura segue la dispersione reale (±10%); in mira col fucile di precisione diventa un reticolo.
+- **Vita** in basso a sinistra, numero e barra; sotto 35 i bordi dello schermo si scuriscono in rosso. **Arma e munizioni** in basso a destra ("24 / 30"), sopra la velocità; compaiono anche "Ricarica" e il suo avanzamento.
+- **Tempo e punteggio** in alto al centro: tempo rimasto, uccisioni proprie e del primo tra gli altri.
+- **Colpo a segno**: segno a X per 0,15 s, con forme diverse per corpo, testa e uccisione (non solo colore).
+- **Direzione del danno**: arco attorno al mirino per 1 s, verso la posizione di chi ha sparato (±10°). Fino a 4 insieme.
+- **Avvisi uccisioni** in alto a destra, sotto gli FPS: chi, arma, vittima, eventuale "testa". Al massimo 4 righe, 5 s ciascuna.
+- **Classifica**: posizione, nome, uccisioni, morti; ordinata come in R25. Tenendo il tasto si continua a giocare.
+- **Morte**: "Ucciso da … con …" e conto alla rovescia. La visuale resta sul posto, rivolta verso chi ha ucciso.
+
+**R32. Armi visibili ed effetti**
+- Tre modelli originali creati da noi, riconoscibili dalla forma, smussati e in tinte sobrie. In prima persona non attraversano le pareti; muovono sparo, ricarica, cambio e mira. Gli altri giocatori impugnano l'arma reale, orientata dove guardano.
+- La mira completata allinea l'arma al centro dello schermo. Inclinazione sul muro e oscillazione in sprint (R7b) non spostano il punto colpito.
+- **Effetti**: tracciante al massimo 0,1 s; lampo al massimo 0,05 s, mai a tutto schermo; impatto su parete e, diverso, su giocatore. Al massimo 32 segni sulle pareti, per 5 s; nessuna luce dinamica in più [REG]. Sono solo disegno: simulazione e rete non cambiano.
+
+**R33. Suoni e impostazioni**
+- Suoni generati dal nostro codice, nessun file o campione di terzi: sparo di ogni arma, ricarica, cambio, caricatore vuoto, colpo a segno, uccisione, danno subito, morte, ricomparsa, passi, salto, jetpack, scivolata, muro, fine partita. Niente musica.
+- Quelli degli altri vengono dalla loro posizione e calano fino a zero a 50 m [REG]. Al massimo 24 insieme; i propri spari hanno la precedenza. Nessuna distorsione: picco sotto -1 dBFS per ogni suono.
+- Impostazioni nuove: "Volume" (0-100%, predefinito 80%, 0 = muto) e "Aiuto alla mira (pad)". Effetto immediato e salvate; un file vecchio conserva gli altri valori e usa i predefiniti per le voci nuove.
+
+## 6. Leggerezza e traffico
+**R34. Entro i limiti di R15 e R16**
+- **Server** con 8 partecipanti, 7 bot compresi e in combattimento per 5 minuti simulati: in media sotto **4 ms** per passo, ragionamento dei bot incluso, e sotto 8 ms nel 99% dei passi, sulla macchina di test. La stessa prova si ripete con 8 umani simulati che sparano sempre col fucile a pompa.
+- **Riconciliazione**: subire danni non deve far rieseguire ogni volta tutti i comandi in sospeso.
+- **Fotogrammi**: resta l'obiettivo di 60 al secondo su grafica integrata, con 7 bot; va confermato su un PC reale. Pacchetto sotto 200 MB, con al massimo 10 MB in più della parte 1. Memoria sotto 1 GB.
+- **Traffico** con 8 partecipanti: sotto **256 kbit/s** per client in ciascuna direzione. Budget, con 44 byte di intestazioni stimati per pacchetto:
+
+| Flusso | Contenuto massimo | Ritmo | Traffico |
+|---|---|---|---|
+| Comandi, verso il server | 86 byte: 6 + 8 comandi da 10 | 60 al secondo | 62 kbit/s |
+| Aggiornamento, verso il client | 400 byte: stato proprio, 7 altri, partita e classifica | 30 al secondo | 107 kbit/s |
+| Eventi: colpi, danni, uccisioni | 32 byte | in media fino a 40 al secondo | 24 kbit/s |
+
+- Un aggiornamento sta sempre in un solo pacchetto. Gli eventi arrivano una volta sola anche con pacchetti persi. La vita degli altri non si invia mai.
+- **Pulsanti**: oggi il comando ha 3 bit usati su 8. Servono 3 bit per sparo, mira e ricarica e 4 per l'arma richiesta: 10 in tutto, quindi 2 byte. Con altri 2 byte per l'istante mostrato il comando passa da 7 a 10 byte.
+
+## 7. Casi limite da coprire
+| Caso | Comportamento atteso |
+|---|---|
+| Client che spara oltre la cadenza o a caricatore vuoto | il server applica cadenza e munizioni nel tempo del giocatore: in ogni intervallo T mai più colpi di quelli possibili in T + 250 ms, più uno |
+| Istante mostrato falso o che va all'indietro | riportato nei limiti di R24; nessun vantaggio oltre 300 ms |
+| Arma inesistente, valori enormi o incompleti | richiesta ignorata; il resto segue R14 e i casi della parte 1 |
+| Client modificato che mira da solo o annulla la dispersione | non rilevabile in questa versione: rischio accettato tra amici |
+| Comandi assenti oltre 250 ms con sparo tenuto | l'arma smette di sparare; al ritorno il tasto ancora tenuto non vale come nuova pressione, l'arma automatica riprende |
+| Colpo il cui comando arriva dopo la morte di chi spara | non parte |
+| Sparo tenuto mentre si muore | dopo la ricomparsa bisogna ripremere |
+| Bersaglio dietro lo spigolo, visibile solo in parte | decide la linea dagli occhi: se il mirino vede la zona colpibile, il colpo passa anche se la canna tocca il muro |
+| Sparo tenuto e "abbassati" correndo a terra | lo sprint è sospeso, quindi ci si accovaccia; se la scivolata era già iniziata, continua e si spara |
+| Salto in sprint, sparo tenuto in volo, "abbassati" | la scivolata all'atterraggio parte secondo R4 |
+| Cambio arma in mira | si esce dalla mira; se il tasto resta tenuto si rientra a cambio finito |
+| Due giocatori sovrapposti | il colpo ferisce il più vicino a chi spara; da dentro la zona colpibile altrui vale come colpo a distanza zero |
+| Umano che entra mentre il bot da togliere è morto o combatte | il bot sparisce comunque; nessuna uccisione assegnata |
+| Pausa | in solitaria si fermano simulazione, bot, tempo e suoni; in rete si continua e si resta vulnerabili |
+| PC lento (20 fotogrammi al secondo) | stessa cadenza e stessi danni; nessun colpo perso o doppio |
+| Nessun dispositivo audio | il gioco parte e funziona, muto |
+
+## 8. Chi verifica cosa
+**In automatico**: tabelle di armi e tempi per uccidere, sparo in ogni stato, zone colpibili e pose (R18-R21); vita, ricomparsa e partita (R22-R25); colpi confermati con rete disturbata e abusi (R24, casi limite); lealtà, precisione, movimento e tempi dei bot (R26-R28); comandi, aiuto alla mira, HUD e impostazioni con input simulati (R29-R33); contenuto dei suoni (R33); tempi, traffico e pacchetto (R34). Si ripetono tutti i test della parte 1.
+
+**A occhio, da schermate**: forma delle armi, pose, effetti, HUD alle due risoluzioni.
+
+**Su un PC Windows reale**: fluidità con 7 bot, grilletti e touchpad del pad, audio, partita tra due PC con bot.
+
+**Solo il committente può giudicare**
+- Se le tre armi danno sensazioni diverse e il ritmo ricorda il genere che ama.
+- Se si muore troppo in fretta o troppo lentamente.
+- Se l'aiuto alla mira si sente senza dare l'impressione di mirare da solo.
+- Se i bot normali sono una sfida e sembrano giocatori credibili.
+- Se armi e suoni hanno un aspetto adulto e non danno fastidio dopo mezz'ora.
+
+## 9. Fuori ambito
+Altre armi, accessori, granate, corpo a corpo, abilità speciali, armi da raccogliere; scelta dell'equipaggiamento, livelli e sblocchi; squadre e altre modalità; nomi scelti dai giocatori, chat, statistiche salvate; replay della morte; colpi attraverso le pareti o con caduta; vibrazione del pad; rimappatura dei tasti; musica, voci e modelli definitivi; mappe nuove; difese avanzate contro i programmi truccati. Restano fuori anche server dedicati, passaggio di host, ricerca partite, console, Linux e Mac.
+
+## 10. Domande per il committente
+Nessuna blocca i lavori: senza risposta si procede con il consiglio. Sono tutti valori facili da cambiare.
+
+1. **Quanto in fretta si deve morire?** Consigliato: circa mezzo secondo di fuoco preciso con il fucile d'assalto, così resta il tempo di reagire con jetpack e scivolata.
+2. **Il fucile di precisione deve uccidere con un colpo anche al corpo?** Consigliato: no, solo alla testa. In un'arena piccola, contro 7 avversari, un colpo secco al corpo sarebbe frustrante.
+3. **Quanto dura una partita?** Consigliato: 20 uccisioni o 10 minuti.
+4. **Dopo queste tre armi, che cosa viene prima: altre armi, squadre o una mappa vera?** Consigliato: una mappa vera, poi le altre armi, che si aggiungono come dati.
