@@ -46,10 +46,10 @@ static func pieces() -> Array:
 		box("platform", Vector3(12, 0, 10), Vector3(16, 1, 14)),
 		box("platform", Vector3(21, 0, -4), Vector3(27, 4, 2)),
 		box("platform_high", Vector3(21, 0, 2), Vector3(27, 8, 8)),
-		# Passaggio basso: luce 1,2 m, lungo 5 m.
-		box("tunnel", Vector3(-14, 1.2, 12), Vector3(-9, 2.2, 15)),
-		box("tunnel", Vector3(-14, 0, 12), Vector3(-9, 1.2, 12.4)),
-		box("tunnel", Vector3(-14, 0, 14.6), Vector3(-9, 1.2, 15)),
+		# Passaggio basso: luce 1,2 m, lungo 1 m.
+		box("tunnel", Vector3(-14, 1.2, 12), Vector3(-13, 2.2, 15)),
+		box("tunnel", Vector3(-14, 0, 12), Vector3(-13, 1.2, 12.4)),
+		box("tunnel", Vector3(-14, 0, 14.6), Vector3(-13, 1.2, 15)),
 		# Zona coperta: soffitto a 3 m.
 		box("cover", Vector3(-26, 3, -3), Vector3(-16, 3.4, 5)),
 		# Rampe da 30° e 50° verso lo stesso ripiano a 3 m.

@@ -139,7 +139,7 @@ func test_pad() -> void:
 	await r.frames(3)
 	check(r.state().mode == M.SLIDE, "B/Cerchio scivola")
 	r.button(JOY_BUTTON_B, false)
-	await r.frames(20)
+	await r.frames(12)
 	check(r.state().mode == M.SLIDE, "basta un tocco: la scivolata continua")
 	await r.frames(45)
 	check(r.state().sprinting, "finita la scivolata lo sprint riprende senza ripremere L3")

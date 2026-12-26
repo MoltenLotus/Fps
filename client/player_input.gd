@@ -11,14 +11,13 @@ var settings: Settings
 var enabled := false ## Falso in menu e pausa: comandi neutri.
 var yaw := 0.0
 var pitch := 0.0
-var sliding := false ## Il giocatore sta scivolando: L3 può solo accendere lo sprint.
 
 var _keys := {} ## azione -> true
 var _tapped := 0 ## Pulsanti premuti e rilasciati tra due passi: non vanno persi.
 var _last := 0 ## Pulsanti dell'ultimo comando.
 var _repressed := 0 ## Pulsanti rilasciati e ripremuti tra due passi: prima il rilascio, poi la pressione.
 var _pads := {} ## dispositivo -> {axes, buttons}
-var _pad_sprint := false
+var _pad_sprint := false ## Acceso da L3, dura finché si avanza.
 
 
 func _ready() -> void:
@@ -63,11 +62,13 @@ func _input(event: InputEvent) -> void:
 		if action == "" or (action in ["sprint", "crouch"] and event.location == KEY_LOCATION_RIGHT):
 			return
 		_set_action(action, event.pressed)
+		_check_pad_sprint()
 	elif event is InputEventJoypadButton:
 		var pad := _pad(event.device)
 		if event.button_index == JOY_BUTTON_LEFT_STICK:
-			if event.pressed and enabled:
-				_pad_sprint = sliding or not _pad_sprint
+			# L3 accende soltanto: ripremerlo, anche a raffica, non spegne mai lo sprint.
+			if event.pressed and enabled and _advancing(_direction()):
+				_pad_sprint = true
 		elif PAD_BUTTONS.has(event.button_index):
 			var action: String = PAD_BUTTONS[event.button_index]
 			if event.pressed:
@@ -77,6 +78,7 @@ func _input(event: InputEvent) -> void:
 				pad.buttons.erase(action)
 	elif event is InputEventJoypadMotion:
 		_pad(event.device).axes[event.axis] = event.axis_value
+		_check_pad_sprint()
 	elif event is InputEventMouseMotion and enabled:
 		var k := deg_to_rad(GameConfig.MOUSE_DEG_PER_PIXEL * settings.mouse_sens)
 		_turn(-event.screen_relative.x * k, -event.screen_relative.y * k)
@@ -142,6 +144,28 @@ func _process(delta: float) -> void:
 	_turn(-v.x * k, -v.y * k * 0.7)
 
 
+## Direzione richiesta: la tastiera, se usata, vale più della levetta.
+func _direction() -> Vector2:
+	var move := Vector2(int(_keys.has("right")) - int(_keys.has("left")), int(_keys.has("up")) - int(_keys.has("down")))
+	if move == Vector2.ZERO:
+		var ls := stick(JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y)
+		move = Vector2(ls.x, -ls.y)
+	return move
+
+
+## Vero se si va in avanti. Una levetta vera spinta di lato non dà mai zero esatto in verticale:
+## entro circa 9° dal lato conta come laterale.
+func _advancing(move: Vector2) -> bool:
+	return move.y > GameConfig.STICK_DEADZONE * move.length()
+
+
+## Lo sprint del pad finisce solo smettendo di avanzare, anche per meno di un passo.
+## Abbassarsi lo sospende soltanto, e se ne occupa la simulazione.
+func _check_pad_sprint() -> void:
+	if not _advancing(_direction()):
+		_pad_sprint = false
+
+
 ## Comando per il prossimo passo di simulazione.
 func sample() -> PlayerCmd:
 	if not enabled:
@@ -150,18 +174,11 @@ func sample() -> PlayerCmd:
 		_last = 0
 		_pad_sprint = false
 		return PlayerCmd.make(Vector2.ZERO, yaw, pitch, 0)
-	var move := Vector2(int(_keys.has("right")) - int(_keys.has("left")), int(_keys.has("up")) - int(_keys.has("down")))
-	var ls := stick(JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y)
-	if ls != Vector2.ZERO and move == Vector2.ZERO:
-		move = Vector2(ls.x, -ls.y)
+	var move := _direction()
 	var buttons := (_tapped | _held()) & ~_repressed
 	_tapped = _repressed
 	_repressed = 0
 	_last = buttons
-	# Lo sprint del pad è un interruttore: si spegne da fermi o indietreggiando. Abbassarsi lo
-	# sospende soltanto, e se ne occupa la simulazione.
-	if move.y <= 0.0:
-		_pad_sprint = false
 	if _keys.has("sprint") or _pad_sprint:
 		buttons |= PlayerCmd.SPRINT
 	return PlayerCmd.make(move, yaw, pitch, buttons)

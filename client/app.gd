@@ -97,7 +97,6 @@ func _physics_process(_delta: float) -> void:
 	if session == null:
 		return
 	session.tick(player_input.sample())
-	player_input.sliding = session.client.state.mode == PlayerState.Mode.SLIDE
 	if session.client.status == GameClient.Status.ENDED:
 		var reason := session.client.end_reason
 		stop_game()

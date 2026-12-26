@@ -23,6 +23,7 @@ tastiera/pad ─ PlayerInput ─ PlayerCmd ─┬─ GameClient (predizione) ─
 - Le collisioni usano `PhysicsServer3D.body_test_motion` (Jolt) in uno spazio fisico proprio con sola geometria statica. I giocatori non si urtano.
 - Velocità e quota si integrano in modo esatto, quindi altezze e tempi coincidono con le formule dei requisiti.
 - Scivolata: una pressione in volo si prenota in `PlayerState` (`slide_held` finché il tasto resta premuto, `slide_buffer` per un tocco) e si consuma al primo passo a terra. `sprint_flight` ricorda se il volo è partito in sprint, `land_grace` tiene aperta la finestra dopo l'atterraggio.
+- Sprint del pad: L3 lo accende e basta; `PlayerInput` lo spegne quando la direzione non è più in avanti, controllandola a ogni evento e non solo a ogni passo. La simulazione vede sempre un comando tenuto, come Shift.
 - L'oscillazione in sprint sta solo in `GameView`, sommata alla telecamera dopo tutto il resto.
 - Jetpack: l'accensione scala subito il 10% e copre i primi 0,1 s di spinta; il pieno dura 1,0 s in tutto.
 

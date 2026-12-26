@@ -196,16 +196,32 @@ func _gap_reach(rig: SimRig, p: Array) -> float:
 	return best
 
 
+## Con un solo tocco, da 0,5 a 1,5 m dall'ingresso e nei due versi, si esce già in piedi.
 func test_passaggio_basso() -> void:
-	var r := SimRig.arena(Vector3(-24, 0.01, 13.5))
-	r.face(Vector3.RIGHT)
-	r.until(func() -> bool: return r.s.pos.x > -15.0, 200, F, S)
-	r.until(func() -> bool: return r.s.pos.x > -8.6, 70, F, S | C)
-	check(r.s.pos.x > -8.7, "attraversato in scivolata (x=%.2f)" % r.s.pos.x)
-	var r2 := SimRig.arena(Vector3(-24, 0.01, 13.5))
-	r2.face(Vector3.RIGHT)
-	r2.run(200, F, S)
-	check(r2.s.pos.x < -13.9, "in piedi non si passa (x=%.2f)" % r2.s.pos.x)
+	var roof: Dictionary = ArenaData.pieces().filter(func(p: Dictionary) -> bool: return p.kind == "tunnel")[0]
+	near(roof.size.x, 1.0, 0.001, "lunghezza")
+	near(roof.pos.y - roof.size.y * 0.5, 1.2, 0.001, "luce")
+	for way: float in [1.0, -1.0]:
+		var entry: float = roof.pos.x - way * roof.size.x * 0.5
+		var out: float = way * entry + roof.size.x + 0.4
+		for k in 21:
+			var d := 0.5 + k * 0.05
+			var what := "verso %+d, a %.2f m" % [way, d]
+			var r := SimRig.arena(Vector3(entry - way * 7.0, 0.01, 13.5))
+			r.face(Vector3(way, 0, 0))
+			r.run(30, F, S)
+			r.s.pos.x = entry - way * d
+			r.step(F, S | C)
+			check(r.s.mode == M.SLIDE, what + ": scivola")
+			for i in 40:
+				r.step(F, S)
+				if not check(r.s.mode == M.SLIDE or not r.s.crouched, what + ": resta abbassato"):
+					break
+			check(way * r.s.pos.x > out and r.s.sprinting, "%s: uscito in sprint (x=%.2f)" % [what, r.s.pos.x])
+		var r2 := SimRig.arena(Vector3(entry - way * 7.0, 0.01, 13.5))
+		r2.face(Vector3(way, 0, 0))
+		r2.run(200, F, S)
+		check(way * r2.s.pos.x < way * entry + 0.1, "in piedi non si passa (x=%.2f)" % r2.s.pos.x)
 
 
 func test_zona_coperta() -> void:

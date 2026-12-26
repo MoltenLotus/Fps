@@ -78,7 +78,7 @@ func forward(on: bool) -> void:
 		key(KEY_W, on)
 
 
-## Sul pad è un interruttore: una sola pressione, mai ripetuta dalle prove.
+## Sul pad basta una pressione; da tastiera si tiene.
 func sprint() -> void:
 	if pad:
 		button(JOY_BUTTON_LEFT_STICK, true)

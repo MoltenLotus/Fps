@@ -10,7 +10,7 @@ Base di uno sparatutto in prima persona con jetpack e corsa sui muri: un'arena d
 | Azione | Tastiera e mouse | Pad |
 |---|---|---|
 | Muoversi, guardare | W A S D, mouse | levetta sinistra, levetta destra |
-| Sprint | Shift sinistro (tenere) | L3 (attiva; ripremendo si spegne) |
+| Sprint | Shift sinistro (tenere) | L3 (basta un tocco; ripremendo resta attivo) |
 | Salto; in aria, ripremuto e tenuto: jetpack; sul muro: salto dal muro | Spazio | A / Croce |
 | Abbassarsi (senza sprint) | Ctrl sinistro (tenere) | B / Cerchio (tenere) |
 | Scivolare (in sprint, o in aria dopo uno sprint) | Ctrl sinistro (basta un tocco) | B / Cerchio (basta un tocco) |
@@ -18,7 +18,7 @@ Base di uno sparatutto in prima persona con jetpack e corsa sui muri: un'arena d
 
 In alto a destra compaiono i fotogrammi al secondo (FPS), al massimo quelli del monitor; si spengono da **Impostazioni**, voce "Mostra FPS".
 
-La scivolata richiede lo sprint: attivalo, poi premi Cerchio. Premendolo durante un salto partito in sprint, si scivola all'atterraggio. Alla fine lo sprint riprende da solo; con il pad si spegne fermandosi, indietreggiando o ripremendo L3.
+La scivolata richiede lo sprint: attivalo, poi premi Cerchio. Premendolo durante un salto partito in sprint, si scivola all'atterraggio. Alla fine lo sprint riprende da solo; con il pad dura finché si avanza: finisce lasciando la levetta o spingendola di lato o indietro, e per ripartire si ripreme L3.
 
 In sprint la visuale oscilla appena, per distinguere la corsa veloce dal passo normale: si spegne da **Impostazioni**, voce "Oscillazione in corsa".
 
@@ -28,7 +28,7 @@ La corsa sui muri parte da sola: salta accanto a una parete tenendo premuto avan
 1. Chi ospita sceglie **Ospita**, comunica uno degli indirizzi mostrati e preme **Avvia partita**. Se Windows chiede il permesso per la rete, va accettato.
 2. Gli altri scelgono **Entra**, scrivono l'indirizzo e confermano.
 
-Da case diverse può servire aprire la porta **UDP 24567** sul router di chi ospita e dare agli altri l'indirizzo pubblico; con alcuni operatori non basta. Se chi ospita esce, la partita finisce. Tutti devono avere la stessa versione: con la nuova scivolata quelle precedenti non si collegano più.
+Da case diverse può servire aprire la porta **UDP 24567** sul router di chi ospita e dare agli altri l'indirizzo pubblico; con alcuni operatori non basta. Se chi ospita esce, la partita finisce. Tutti devono avere la stessa versione: con la scivolata più breve e il passaggio basso accorciato quelle precedenti non si collegano più.
 
 Limiti noti:
 - Si usano solo indirizzi IPv4.

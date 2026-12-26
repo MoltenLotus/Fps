@@ -285,19 +285,25 @@ func test_r3_controllo_aria() -> void:
 	check(r2.s.horizontal_speed() <= 7.501, "salto da fermo")
 
 
+## Velocità di partenza, letta dopo il primo passo: vi si riaggiunge il calo di quel passo,
+## da 10 a 5 m/s in 0,4 s.
+static func _slide_start(r: SimRig) -> float:
+	return r.s.horizontal_speed() + (10.0 - 5.0) / 0.4 / 60.0
+
+
 func test_r4_scivolata() -> void:
 	var r := SimRig.new()
 	r.run(60, F, S)
 	var z := r.s.pos.z
 	r.step(F, S | C)
 	check(r.s.mode == M.SLIDE, "parte in sprint")
-	near(r.s.horizontal_speed(), 10.0, 0.15, "velocità iniziale")
+	near(_slide_start(r), 10.0, 0.15, "velocità iniziale")
 	var t := 1
 	while r.s.mode == M.SLIDE and t < 200:
 		r.step(F, S | C)
 		t += 1
-	near(t / 60.0, 0.8, 0.02, "durata")
-	near(z - r.s.pos.z, 6.0, 0.3, "distanza")
+	near(t / 60.0, 0.4, 0.02, "durata")
+	near(z - r.s.pos.z, 3.0, 0.15, "distanza")
 	near(r.s.horizontal_speed(), 5.0, 0.15, "velocità finale")
 	note("scivolata: %.2f m in %.2f s" % [z - r.s.pos.z, t / 60.0])
 	# Nuova scivolata: 0,5 s di attesa dalla fine.
@@ -308,6 +314,32 @@ func test_r4_scivolata() -> void:
 	r.run(10, F, S)
 	r.step(F, S | C)
 	check(r.s.mode == M.SLIDE, "dopo 0,5 s riparte")
+
+
+## Scivolate a terra appena possibile, o con un ritardo: in media non si va oltre lo sprint.
+func test_r4_media_concatenata() -> void:
+	var top := 0.0
+	for delay: int in [0, 1, 3, 10]:
+		var r := SimRig.new()
+		r.run(60, F, S)
+		# Da un inizio di scivolata a un altro: cicli interi, la media non dipende da dove si taglia.
+		var starts := []
+		var was := M.GROUND
+		var ready_for := 0
+		for i in 1200:
+			ready_for = ready_for + 1 if r.s.mode == M.GROUND and r.s.slide_cooldown <= 1 else 0
+			var at := r.s.pos.z
+			r.step(F, S | (C if ready_for > delay else 0))
+			if r.s.mode == M.SLIDE and was != M.SLIDE:
+				starts.append([i, at])
+			was = r.s.mode
+			check(r.s.horizontal_speed() <= 12.0, "mai oltre 12 m/s")
+		if not check(starts.size() >= 15, "ritardo %d: scivolate concatenate (%d)" % [delay, starts.size()]):
+			continue
+		var mean: float = (starts[0][1] - starts[-1][1]) / (starts[-1][0] - starts[0][0]) * 60.0
+		top = maxf(top, mean)
+		check(mean <= 7.5 * 1.05, "ritardo %d: media %.3f m/s" % [delay, mean])
+	note("scivolate concatenate a terra: media massima %.3f m/s" % top)
 
 
 func test_r4_condizioni() -> void:
@@ -336,11 +368,11 @@ func test_r4_condizioni() -> void:
 
 
 func test_r4_spazio_basso() -> void:
-	var tunnel := ArenaData.box("t", Vector3(-3, 1.2, -15), Vector3(3, 2.2, -10))
+	var tunnel := ArenaData.box("t", Vector3(-3, 1.2, -11), Vector3(3, 2.2, -10))
 	var r := SimRig.new([tunnel])
 	r.until(func() -> bool: return r.s.pos.z < -8.9, 200, F, S)
-	r.until(func() -> bool: return r.s.pos.z < -15.5, 80, F, S | C)
-	check(r.s.pos.z < -15.4, "passa sotto 1,2 m in scivolata (z=%.2f)" % r.s.pos.z)
+	r.until(func() -> bool: return r.s.pos.z < -11.5, 24, F, S | C)
+	check(r.s.pos.z < -11.4, "passa sotto 1,2 m in scivolata (z=%.2f)" % r.s.pos.z)
 	var r2 := SimRig.new([ArenaData.box("t", Vector3(-3, 1.2, -24), Vector3(3, 2.2, -10))])
 	r2.until(func() -> bool: return r2.s.pos.z < -9.0, 200, F, S)
 	r2.until(func() -> bool: return r2.s.pos.z < -12.0, 80, F, S | C)
@@ -372,14 +404,14 @@ func test_r4_un_tocco_basta() -> void:
 	while r.s.mode == M.SLIDE and n < 200:
 		r.step(F, S)
 		n += 1
-	near(n / 60.0, 0.8, 0.02, "durata")
-	near(z - r.s.pos.z, 6.0, 0.3, "distanza")
+	near(n / 60.0, 0.4, 0.02, "durata")
+	near(z - r.s.pos.z, 3.0, 0.15, "distanza")
 	check(not r.s.crouched and r.s.sprinting, "in piedi e in sprint")
 	# Anche lasciando la levetta, e senza lo sprint alla fine.
 	var r2 := SimRig.new()
 	r2.run(60, F, S)
 	r2.step(F, S | C)
-	r2.run(40)
+	r2.run(20)
 	check(r2.s.mode == M.SLIDE, "continua senza alcun comando")
 	r2.run(20, F)
 	check(r2.s.horizontal_speed() < 5.01 and not r2.s.sprinting, "senza sprint si torna a passo normale")
@@ -405,7 +437,7 @@ func test_r4_finestra_del_tocco() -> void:
 			r.step(F, S | (C if held else 0))
 			check((r.s.mode == M.SLIDE) == (case[1] or held), "%s %d passi prima (stato %d)" % ["tenuto da" if held else "tocco", case[0], r.s.mode])
 			if held or case[1]:
-				near(r.s.horizontal_speed(), 10.0, 0.15, "parte a 10 m/s")
+				near(_slide_start(r), 10.0, 0.15, "parte a 10 m/s")
 			elif not case[1]:
 				check(not r.s.crouched, "tocco scaduto: nessun effetto")
 
@@ -570,7 +602,7 @@ func test_r4_catena_nei_limiti() -> void:
 	for k in 60:
 		var r := SimRig.new()
 		r.run(30, F, S)
-		var wait := rng.randi_range(0, 50)
+		var wait := rng.randi_range(0, 30)
 		var was: PlayerState.Mode = r.s.mode
 		for i in 900:
 			var b := S
