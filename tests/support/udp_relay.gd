@@ -26,6 +26,14 @@ func _init(port: int, to: int, rtt: float, jitter: float, loss: float) -> void:
 	_args = [rtt * 0.5, jitter, loss]
 
 
+## Cambia la perdita sui collegamenti già aperti.
+func set_loss(loss: float) -> void:
+	_args[2] = loss
+	for leg in _legs:
+		leg.up.loss = loss
+		leg.down.loss = loss
+
+
 func pump() -> void:
 	_server.poll()
 	var now := Time.get_ticks_usec() / 1000.0

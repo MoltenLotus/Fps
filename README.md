@@ -52,7 +52,7 @@ Limiti noti:
 ## Prove
 ```
 ./build_windows.sh        # prima: una prova controlla il pacchetto
-./run_tests.sh            # tutte: circa 6 minuti
+./run_tests.sh            # tutte: circa 8 minuti
 ./run_tests.sh rapida     # senza le due prove di rete lunghe: circa 1 minuto
 ./run_tests.sh movimento  # una o più suite; "movimento:r5" filtra per nome
 ```

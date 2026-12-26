@@ -559,7 +559,7 @@ func test_partita_piena_e_versione() -> void:
 	check(old.end_reason == GameClient.End.VERSION, "versione diversa rifiutata")
 	# Le versioni già consegnate hanno regole o messaggi diversi.
 	check(Protocol.VERSION == 6, "versione di rete 6")
-	for v: int in [2, 3, 4]:
+	for v: int in [2, 3, 4, 5]:
 		var delivered := lan.join(0, 0, 0, v)
 		lan.run(20)
 		check(delivered.end_reason == GameClient.End.VERSION, "versione %d rifiutata con il suo motivo" % v)
@@ -1065,7 +1065,7 @@ func test_eventi_con_enet() -> void:
 	var net := ENetServer.new()
 	check(net.listen(port, "127.0.0.1") == OK, "in ascolto")
 	var server := GameServer.new([net] as Array[Transport])
-	var relay := UdpRelay.new(via, port, 40.0, 10.0, 0.2)
+	var relay := UdpRelay.new(via, port, 40.0, 10.0, 0.0) # La perdita comincia dopo l'ingresso: qui si provano gli eventi.
 	var clients: Array[GameClient] = []
 	for i in 2:
 		var e := ENetClient.new()
@@ -1074,15 +1074,20 @@ func test_eventi_con_enet() -> void:
 	var numbers := []
 	clients[1].remote_fired.connect(func(s: Shot) -> void: numbers.append(s.number))
 	var start := -1
-	for i in 420:
+	# Con il 20% di perdita ENet può rispedire anche dopo secondi: si aspetta fino a 900 passi, poi è perso.
+	for i in 900:
+		if i >= 420 and start >= 0 and numbers.size() >= server.players[clients[0].id].state.shots:
+			break
 		relay.pump()
 		if start < 0 and clients.all(func(c: GameClient) -> bool: return c.ready):
 			start = i
+			relay.set_loss(0.2)
 		for k in 2:
 			clients[k].tick(PlayerCmd.make(Vector2.ZERO, 0, 0, FIRE if k == 0 and start >= 0 and i > start + 30 and i < 300 else 0))
 		server.tick()
 		await tree.create_timer(0.008).timeout
-	check(start >= 0, "entrati nonostante le perdite")
+	check(start >= 0, "entrati")
+	check(relay.report().legs.all(func(l: Dictionary) -> bool: return l.lost > 0), "pacchetti persi davvero")
 	if start >= 0:
 		var shots: int = server.players[clients[0].id].state.shots
 		check(shots > 10 and numbers == range(1, shots + 1), "%d colpi, arrivati una volta e in ordine: %s" % [shots, numbers])

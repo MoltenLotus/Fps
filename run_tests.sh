@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Esegue le prove. Uso:
-#   ./run_tests.sh                tutte (circa 6 minuti: R15 dura 5 minuti reali)
+#   ./run_tests.sh                tutte (circa 8 minuti: R15 dura 5 minuti reali)
 #   ./run_tests.sh rapida         tutte tranne le due prove di rete lunghe (meno di 2 minuti)
 #   ./run_tests.sh rete arena     solo le suite indicate
 #   ./run_tests.sh movimento:r5   solo le prove il cui nome contiene "r5"; con ":-r5" tutte le altre
