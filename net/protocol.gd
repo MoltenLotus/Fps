@@ -3,7 +3,7 @@ extends RefCounted
 ## Messaggi binari a lunghezza verificata. Nessuna deserializzazione di oggetti.
 
 const MAGIC := 0x50465053
-const VERSION := 6 ## Da aumentare a ogni modifica incompatibile.
+const VERSION := 7 ## Da aumentare a ogni modifica incompatibile.
 
 enum C2S { HELLO = 1, COMMANDS = 2 }
 enum S2C { WELCOME = 1, REJECT = 2, SNAPSHOT = 3, EVENTS = 4 }
@@ -26,6 +26,7 @@ class RemoteView:
 	var yaw := 0.0
 	var pitch := 0.0
 	var mode := 0
+	var climb := PlayerState.Climb.NONE ## Con `mode` in volo.
 	var crouched := false
 	var jet_on := false
 	var wall_side := 0 ## -1 muro a sinistra, 1 a destra
@@ -221,7 +222,11 @@ static func remote(id: int, s: PlayerState, cmd: PlayerCmd, protected := false) 
 	if s.mode == PlayerState.Mode.WALL:
 		# Muro a destra se la sua normale punta a sinistra rispetto alla direzione di corsa.
 		side = 1 if s.vel.cross(Vector3.UP).dot(s.wall_n) < 0.0 else 2
-	b.encode_u8(1, s.mode | int(s.crouched) << 2 | int(s.jet_on) << 3 | side << 4 | (s.teleports & 3) << 6)
+	var mode: int = s.mode
+	if s.climb != PlayerState.Climb.NONE: # Quarto valore del lato: al posto dello stato c'è la manovra.
+		side = 3
+		mode = s.climb - 1
+	b.encode_u8(1, mode | int(s.crouched) << 2 | int(s.jet_on) << 3 | side << 4 | (s.teleports & 3) << 6)
 	for i in 3:
 		b.encode_s16(2 + i * 2, clampi(roundi(s.pos[i] * 500.0), -32767, 32767))
 		b.encode_s16(8 + i * 2, clampi(roundi(s.vel[i] * 500.0), -32767, 32767))
@@ -260,6 +265,11 @@ static func read_snapshot(b: PackedByteArray) -> Snapshot:
 		var flags := b.decode_u8(at + 1)
 		r.mode = flags & 3
 		r.crouched = flags & 4 != 0
+		if flags >> 4 & 3 == 3:
+			if r.mode > 1:
+				return null
+			r.climb = (r.mode + 1) as PlayerState.Climb
+			r.mode = PlayerState.Mode.AIR
 		r.jet_on = flags & 8 != 0
 		r.wall_side = [0, 1, -1, 0][flags >> 4 & 3]
 		r.teleports = flags >> 6

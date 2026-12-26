@@ -60,6 +60,29 @@ var wall_jump_up := 6.0
 var wall_jump_out := 5.0
 var wall_coyote_time := 0.1
 
+# --- Scavalcare e arrampicarsi ---
+var climb_push := 0.5 ## Spinta minima verso la parete, da 0 a 1.
+var climb_angle_deg := 45.0 ## Della spinta, dalla perpendicolare alla parete.
+var climb_height := 1.9 ## Da terra, sopra i piedi; il minimo è step_height.
+var climb_reach := 0.3 ## Distanza massima da fermi, poi in proporzione fino a...
+var climb_reach_fast := 0.9 ## ...questa, a velocità di sprint.
+var climb_air_min := 0.05
+var climb_air_height := 0.75 ## In volo: con climb_fall_speed protegge i divieti dell'arena (R36).
+var climb_air_reach := 0.25
+var climb_fall_speed := 6.0 ## Cadendo più in fretta non ci si aggrappa.
+var climb_jet_speed := 2.0 ## Salendo più in fretta con il jetpack, nemmeno.
+var climb_depth := 0.3 ## Spessore minimo per stare in piedi sopra.
+var climb_time := 0.3 ## Fino a climb_air_height, poi in proporzione fino a...
+var climb_time_high := 0.5 ## ...questo, a climb_height.
+var climb_out_speed := 3.0
+var climb_impact_time := 0.2 ## Per quanto vale ancora la velocità persa nell'urto.
+var vault_height := 1.1
+var vault_depth := 0.6
+var vault_drop := 2.0 ## Quanto può stare in basso il suolo dall'altra parte.
+var vault_time := 0.4 ## Da fermi, poi in proporzione fino a...
+var vault_time_fast := 0.35 ## ...questo, a velocità di sprint.
+var vault_keep := 0.9 ## Parte della velocità conservata.
+
 # --- Armi: regole comuni (i valori di ogni arma sono in weapons.gd) ---
 var weapons: Array[WeaponDef] = WeaponDef.table()
 var aim_speed := 3.5
@@ -97,7 +120,12 @@ const SYNCED: Array[StringName] = [
 	&"jet_target_speed", &"jet_accel", &"jet_ignition_cost", &"jet_recharge_delay",
 	&"jet_recharge_time", &"wall_min_height", &"wall_min_speed", &"wall_max_tilt_deg",
 	&"wall_speed", &"wall_time", &"wall_level_time", &"wall_slip_accel", &"wall_max_runs",
-	&"wall_reach", &"wall_jump_up", &"wall_jump_out", &"wall_coyote_time", &"kill_height",
+	&"wall_reach", &"wall_jump_up", &"wall_jump_out", &"wall_coyote_time",
+	&"climb_push", &"climb_angle_deg", &"climb_height", &"climb_reach", &"climb_reach_fast",
+	&"climb_air_min", &"climb_air_height", &"climb_air_reach", &"climb_fall_speed",
+	&"climb_jet_speed", &"climb_depth", &"climb_time", &"climb_time_high", &"climb_out_speed",
+	&"climb_impact_time", &"vault_height", &"vault_depth", &"vault_drop", &"vault_time",
+	&"vault_time_fast", &"vault_keep", &"kill_height",
 	&"aim_speed", &"sprint_resume_time", &"fire_buffer_time", &"recoil_delay", &"body_radius",
 	&"body_top", &"body_top_low", &"head_radius", &"head_center", &"head_center_low", &"max_hp",
 	&"regen_delay", &"regen_rate", &"respawn_time", &"spawn_protection", &"spawn_enemy_distance",
@@ -195,6 +223,9 @@ func apply_floats(values: PackedFloat32Array) -> bool:
 			set(SYNCED[i], values[i])
 	return radius > 0.05 and crouch_height >= radius * 2.0 and stand_height >= crouch_height \
 			and jet_burn_time > 0.01 and jet_recharge_time > 0.01 and slide_time > 0.01 \
+			and climb_time > 0.05 and climb_time_high > 0.05 and climb_time_high < 4.0 and climb_time < 4.0 \
+			and vault_time > 0.05 and vault_time_fast > 0.05 and vault_time < 4.0 and vault_time_fast < 4.0 \
+			and climb_impact_time >= 0.0 and climb_impact_time < 4.0 and climb_push > 0.0 \
 			and aim_speed > 0.0 and sprint_resume_time >= 0.0 and sprint_resume_time < 4.0 \
 			and fire_buffer_time >= 0.0 and fire_buffer_time < 4.0 and recoil_delay >= 0.0 and recoil_delay < 4.0 \
 			and body_radius > 0.0 and head_radius > 0.0 and max_hp >= 1 and max_hp <= 255 \

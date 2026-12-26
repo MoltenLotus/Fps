@@ -347,6 +347,7 @@ func remote_view(other: int, at: float) -> Protocol.RemoteView:
 	var near := rb if a[0] == b[0] or at >= (a[0] + b[0]) * 0.5 else ra
 	v.id = other
 	v.mode = near.mode
+	v.climb = near.climb
 	v.crouched = near.crouched
 	v.jet_on = near.jet_on
 	v.wall_side = near.wall_side

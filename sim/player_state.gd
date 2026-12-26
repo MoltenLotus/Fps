@@ -3,8 +3,9 @@ extends RefCounted
 ## Stato completo di un giocatore: tutto ciò che serve a PlayerSim.step().
 
 enum Mode { GROUND, AIR, SLIDE, WALL }
+enum Climb { NONE, VAULT, UP } ## Manovra in corso: scavalcare o arrampicarsi. `mode` intanto è AIR.
 
-const BYTES := 111
+const BYTES := 143
 
 var pos := Vector3.ZERO ## Piedi
 var vel := Vector3.ZERO
@@ -35,6 +36,16 @@ var teleports := 0
 var jet_prepaid := 0 ## Passi di spinta già pagati dal costo di accensione.
 var slide_buffer := 0 ## Per quanto vale ancora un tocco di "abbassati" fatto in volo.
 var land_grace := 0 ## Atterraggio adatto a scivolare: per quanto vale ancora una pressione.
+
+# Manovra in corso (vedi ClimbSim): percorso deciso alla partenza.
+var climb := Climb.NONE
+var climb_lock := false ## Salto tenuto dalla manovra precedente: va rilasciato.
+var climb_to := Vector3.ZERO
+var climb_dir := Vector2.ZERO ## Orizzontale: x, z.
+var climb_arc := Vector2.ZERO
+var climb_ticks := 0 ## Passi che mancano.
+var impact := 0 ## Velocità persa nell'ultimo urto frontale, in mm/s.
+var impact_ticks := 0 ## Per quanto vale ancora.
 
 # Vita: la decide il server. Vita e protezione viaggiano a parte, così un danno non cambia lo stato.
 var dead := false ## Morto: i comandi non hanno effetto.
@@ -90,6 +101,14 @@ func assign(o: PlayerState) -> void:
 	sprint_flight = o.sprint_flight
 	slide_buffer = o.slide_buffer
 	land_grace = o.land_grace
+	climb = o.climb
+	climb_lock = o.climb_lock
+	climb_to = o.climb_to
+	climb_dir = o.climb_dir
+	climb_arc = o.climb_arc
+	climb_ticks = o.climb_ticks
+	impact = o.impact
+	impact_ticks = o.impact_ticks
 	dead = o.dead
 	frozen = o.frozen
 	id = o.id
@@ -131,6 +150,14 @@ func at_rest() -> bool:
 	return mode == Mode.GROUND and vel == Vector3.ZERO and fuel == 1.0
 
 
+## Ferma sul posto chi muore o chi finisce la partita: nessuna manovra resta a metà.
+func halt() -> void:
+	vel = Vector3.ZERO
+	jet_on = false
+	climb = Climb.NONE
+	climb_ticks = 0
+
+
 ## Riporta il giocatore fermo in un punto di partenza, con carburante e caricatori pieni e
 ## l'ultima arma usata. I tasti ancora tenuti non valgono come nuove pressioni.
 func respawn(at: Vector3) -> void:
@@ -142,6 +169,7 @@ func respawn(at: Vector3) -> void:
 	s.shots = shots
 	s.prev_buttons = prev_buttons
 	s.fire_lock = prev_buttons & PlayerCmd.FIRE != 0
+	s.climb_lock = prev_buttons & PlayerCmd.JUMP != 0
 	assign(s)
 
 
@@ -155,6 +183,10 @@ func nearly_equals(o: PlayerState) -> bool:
 			and teleports == o.teleports and jet_prepaid == o.jet_prepaid \
 			and slide_held == o.slide_held and sprint_flight == o.sprint_flight \
 			and slide_buffer == o.slide_buffer and land_grace == o.land_grace \
+			and climb == o.climb and climb_lock == o.climb_lock and climb_ticks == o.climb_ticks \
+			and impact == o.impact and impact_ticks == o.impact_ticks \
+			and climb_to.distance_squared_to(o.climb_to) < 1e-8 \
+			and climb_dir.distance_squared_to(o.climb_dir) < 1e-8 and climb_arc.distance_squared_to(o.climb_arc) < 1e-8 \
 			and dead == o.dead and frozen == o.frozen and id == o.id and weapon == o.weapon \
 			and used == o.used and cool == o.cool and shots == o.shots and reload == o.reload \
 			and draw == o.draw and raise == o.raise and aim == o.aim \
@@ -173,7 +205,7 @@ func write(buf: PackedByteArray, at: int) -> void:
 			recoil.x, recoil.y]
 	for i in 17:
 		buf.encode_float(at + i * 4, f[i])
-	var b := [mode, int(crouched) | int(jet_on) << 1 | int(sprinting) << 2 | int(slide_held) << 3 | int(sprint_flight) << 4
+	var b := [mode | climb << 2 | int(climb_lock) << 4, int(crouched) | int(jet_on) << 1 | int(sprinting) << 2 | int(slide_held) << 3 | int(sprint_flight) << 4
 			| int(dead) << 5 | int(frozen) << 6 | int(fire_lock) << 7, prev_buttons, coyote,
 			jump_buffer, recharge_wait, slide_ticks, slide_cooldown, wall_ticks, wall_coyote,
 			wall_runs, teleports, jet_prepaid, slide_buffer, land_grace,
@@ -184,17 +216,24 @@ func write(buf: PackedByteArray, at: int) -> void:
 	buf.encode_u16(at + 93, reload)
 	buf.encode_s64(at + 95, used)
 	buf.encode_s64(at + 103, cool)
+	var c := [climb_to.x, climb_to.y, climb_to.z, climb_dir.x, climb_dir.y, climb_arc.x, climb_arc.y]
+	for i in 7:
+		buf.encode_float(at + 111 + i * 4, c[i])
+	buf.encode_u16(at + 139, impact)
+	buf.encode_u8(at + 141, impact_ticks)
+	buf.encode_u8(at + 142, climb_ticks)
 
 
 ## Restituisce null se i valori non sono validi.
 static func read(buf: PackedByteArray, at: int) -> PlayerState:
 	var f := PackedFloat32Array()
-	for i in 17:
-		var v := buf.decode_float(at + i * 4)
+	for i in 24:
+		var v := buf.decode_float(at + (i * 4 if i < 17 else 111 + (i - 17) * 4))
 		if not is_finite(v) or absf(v) > 10000.0:
 			return null
 		f.append(v)
-	if buf.decode_u8(at + 68) > Mode.WALL or buf.decode_u8(at + 84) >= WeaponDef.MAX:
+	var moving := buf.decode_u8(at + 68)
+	if moving > 31 or not _valid_climb(moving, buf.decode_u8(at + 142), Vector2(f[20], f[21]), Vector2(f[22], f[23])) or buf.decode_u8(at + 84) >= WeaponDef.MAX:
 		return null
 	var s := PlayerState.new()
 	s.pos = Vector3(f[0], f[1], f[2])
@@ -204,7 +243,15 @@ static func read(buf: PackedByteArray, at: int) -> PlayerState:
 	s.last_wall_n = Vector3(f[8], f[9], f[10])
 	s.last_wall_d = f[11]
 	s.wall_n = Vector3(f[12], f[13], f[14])
-	s.mode = buf.decode_u8(at + 68) as Mode
+	s.mode = (moving & 3) as Mode
+	s.climb = (moving >> 2 & 3) as Climb
+	s.climb_lock = moving & 16 != 0
+	s.climb_to = Vector3(f[17], f[18], f[19])
+	s.climb_dir = Vector2(f[20], f[21])
+	s.climb_arc = Vector2(f[22], f[23])
+	s.impact = buf.decode_u16(at + 139)
+	s.impact_ticks = buf.decode_u8(at + 141)
+	s.climb_ticks = buf.decode_u8(at + 142)
 	var flags := buf.decode_u8(at + 69)
 	s.crouched = flags & 1 != 0
 	s.jet_on = flags & 2 != 0
@@ -241,3 +288,13 @@ static func read(buf: PackedByteArray, at: int) -> PlayerState:
 	s.used = buf.decode_s64(at + 95)
 	s.cool = buf.decode_s64(at + 103)
 	return s
+
+
+## Una manovra in corso è sempre in volo, con passi da fare, una direzione e una curva vere.
+static func _valid_climb(moving: int, ticks: int, dir: Vector2, arc: Vector2) -> bool:
+	match moving >> 2 & 3:
+		Climb.NONE:
+			return true
+		Climb.VAULT, Climb.UP:
+			return moving & 3 == Mode.AIR and ticks > 0 and absf(dir.length() - 1.0) < 0.01 and arc.x >= 0.0 and arc.y > 0.0
+	return false

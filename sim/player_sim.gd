@@ -18,6 +18,7 @@ var _walkable_y: float
 var _wall_tilt_y: float
 var _touched_steep := false
 var _guns: WeaponSim
+var _climbs: ClimbSim
 
 
 func _init(world_: SimWorld, cfg_: GameConfig) -> void:
@@ -26,6 +27,7 @@ func _init(world_: SimWorld, cfg_: GameConfig) -> void:
 	_guns = WeaponSim.new(cfg)
 	_walkable_y = cos(deg_to_rad(cfg.max_slope_deg + 0.5))
 	_wall_tilt_y = sin(deg_to_rad(cfg.wall_max_tilt_deg + 0.5))
+	_climbs = ClimbSim.new(world, cfg, _walkable_y, _wall_tilt_y)
 
 
 ## Prima ci si muove, poi si spara dal punto raggiunto.
@@ -49,32 +51,46 @@ func _move_step(s: PlayerState, cmd: PlayerCmd, pressed: int) -> void:
 	s.slide_cooldown = maxi(s.slide_cooldown - 1, 0)
 	s.slide_buffer = maxi(s.slide_buffer - 1, 0)
 	s.land_grace = maxi(s.land_grace - 1, 0)
+	s.impact_ticks = maxi(s.impact_ticks - 1, 0)
 	if cmd.buttons & PlayerCmd.CROUCH == 0:
 		s.slide_held = false
+	if cmd.buttons & PlayerCmd.JUMP == 0:
+		s.climb_lock = false
 
 	var move := cmd.move()
 	var yaw := cmd.yaw_rad()
 	var wish := Vector3(cos(yaw), 0, -sin(yaw)) * move.x + Vector3(-sin(yaw), 0, -cos(yaw)) * move.y
 	var jump_pressed := pressed & PlayerCmd.JUMP != 0
+	var just_jumped := false
 
 	if s.mode == PlayerState.Mode.GROUND or s.mode == PlayerState.Mode.SLIDE:
-		if jump_pressed or s.jump_buffer > 0:
-			_jump(s)
-			jump_pressed = false
-		else:
+		if not jump_pressed and s.jump_buffer == 0:
 			_ground_step(s, cmd, pressed, move, wish)
 			return
+		var plan := _climbs.find(s, wish, true)
+		if plan != null:
+			_begin_climb(s, plan)
+		else:
+			_jump(s)
+			just_jumped = true
+		jump_pressed = false
 	# Da qui si è in volo o sul muro: la pressione si prenota per l'atterraggio.
 	if pressed & PlayerCmd.CROUCH:
 		s.slide_held = true
 		s.slide_buffer = GameConfig.ticks(cfg.slide_buffer_time) + 1
+	if s.climb != PlayerState.Climb.NONE:
+		_climb_step(s, cmd, jump_pressed, move, wish)
+		return
 	if s.mode == PlayerState.Mode.WALL:
 		if jump_pressed:
 			_wall_jump(s)
+			just_jumped = true
 			jump_pressed = false
 		else:
 			_wall_step(s, cmd, move, wish)
 			return
+	if not just_jumped and cmd.buttons & PlayerCmd.JUMP and _grab(s, cmd, jump_pressed, move, wish):
+		return
 	_air_step(s, cmd, jump_pressed, move, wish)
 
 
@@ -300,12 +316,14 @@ func _vertical(s: PlayerState) -> float:
 
 # --- Muri ---
 
+func _fast_enough_for_wall(s: PlayerState, move: Vector2) -> bool:
+	return s.wall_runs < cfg.wall_max_runs and move.y > 0.1 and s.horizontal_speed() >= cfg.wall_min_speed
+
+
 func _try_attach_wall(s: PlayerState, move: Vector2) -> void:
-	if s.wall_runs >= cfg.wall_max_runs or move.y <= 0.1:
+	if not _fast_enough_for_wall(s, move):
 		return
 	var h := Vector3(s.vel.x, 0, s.vel.z)
-	if h.length() < cfg.wall_min_speed:
-		return
 	var side := h.normalized().cross(Vector3.UP)
 	var best_n := Vector3.ZERO
 	var best_travel := Vector3.ZERO
@@ -329,10 +347,11 @@ func _try_attach_wall(s: PlayerState, move: Vector2) -> void:
 		return
 	if not world.ray(s.pos + Vector3(0, 0.05, 0), s.pos - Vector3(0, cfg.wall_min_height, 0)).is_empty():
 		return
-	if s.crouched and not _has_headroom(s):
+	s.pos += best_travel
+	if s.crouched and not _has_headroom(s): # Lo spazio che conta è quello accanto al muro.
+		s.pos -= best_travel
 		return
 	s.crouched = false
-	s.pos += best_travel
 	s.mode = PlayerState.Mode.WALL
 	s.vel = (h - best_n * h.dot(best_n)).normalized() * cfg.wall_speed
 	s.wall_n = best_n
@@ -405,6 +424,70 @@ func _wall_jump(s: PlayerState) -> void:
 	s.takeoff_speed = h.length()
 
 
+# --- Scavalcare e arrampicarsi ---
+
+## Presa in volo. Vero se il passo è già compiuto.
+func _grab(s: PlayerState, cmd: PlayerCmd, jump_pressed: bool, move: Vector2, wish: Vector3) -> bool:
+	if s.climb_lock or s.wall_coyote > 0:
+		return false
+	var plan := _climbs.find(s, wish, false)
+	if plan == null:
+		return false
+	if _fast_enough_for_wall(s, move):
+		# Se questo stesso passo porta su un muro, vince la corsa.
+		var g := s.copy()
+		_air_step(g, cmd, jump_pressed, move, wish)
+		if g.mode == PlayerState.Mode.WALL:
+			s.assign(g)
+			return true
+	_begin_climb(s, plan)
+	_climb_step(s, cmd, false, move, wish)
+	return true
+
+
+func _begin_climb(s: PlayerState, plan: ClimbSim.Plan) -> void:
+	_leave_ground(s)
+	s.coyote = 0
+	s.jump_buffer = 0
+	s.jet_on = false
+	s.jet_prepaid = 0
+	s.impact_ticks = 0
+	_climbs.begin(s, plan)
+
+
+## Un passo lungo il percorso, con gli urti: se qualcosa lo blocca si prosegue in volo da lì.
+func _climb_step(s: PlayerState, cmd: PlayerCmd, jump_pressed: bool, move: Vector2, wish: Vector3) -> void:
+	_guns.hands_busy = true
+	if jump_pressed:
+		s.jump_buffer = GameConfig.ticks(cfg.jump_buffer_time) + 1
+	var from := s.pos
+	var to := _climbs.next(s)
+	if world.sweep(from, to - from, s.crouched):
+		s.pos += world.result.get_travel()
+		# Rasente alla parete l'urto è solo apparente: si completa lo spostamento lungo di essa.
+		var rem := _slide_along(to - s.pos, world.result.get_collision_normal(world.blocking_index(to - from)))
+		world.sweep(s.pos, rem, s.crouched)
+	s.pos += world.result.get_travel()
+	s.climb_ticks -= 1
+	var dir := Vector3(s.climb_dir.x, 0, s.climb_dir.y)
+	var kind := s.climb
+	if s.pos.distance_squared_to(to) > 0.03 * 0.03:
+		s.climb = PlayerState.Climb.NONE
+		s.climb_ticks = 0
+		s.vel = Vector3.ZERO
+		return
+	s.vel = (s.pos - from) / DT
+	if s.climb_ticks > 0:
+		return
+	s.climb = PlayerState.Climb.NONE
+	s.vel = dir * s.takeoff_speed
+	if kind == PlayerState.Climb.UP:
+		if wish.dot(dir) <= 0.1:
+			s.vel = Vector3.ZERO
+		if _snap_to_ground(s, 0.1):
+			_land(s, cmd, move)
+
+
 # --- Collisioni ---
 
 func _has_headroom(s: PlayerState) -> bool:
@@ -422,6 +505,7 @@ func _update_crouch(s: PlayerState, wanted: bool) -> void:
 func _move(s: PlayerState, motion: Vector3, grounded: bool) -> bool:
 	var landed := false
 	var original := Vector3(motion.x, 0, motion.z)
+	var before := Vector2(s.vel.x, s.vel.z)
 	_touched_steep = false
 	for i in 5:
 		if motion.length_squared() < 1e-12:
@@ -464,6 +548,11 @@ func _move(s: PlayerState, motion: Vector3, grounded: bool) -> bool:
 		if (motion.x * original.x + motion.z * original.z) < 0.0:
 			motion.x = 0.0
 			motion.z = 0.0
+	# Velocità persa contro un ostacolo: chi lo supera subito dopo riparte da quella.
+	var lost := roundi(before.distance_to(Vector2(s.vel.x, s.vel.z)) * 1000.0)
+	if lost > 1500 and (s.impact_ticks == 0 or lost >= s.impact):
+		s.impact = lost
+		s.impact_ticks = GameConfig.ticks(cfg.climb_impact_time) + 1
 	return landed
 
 

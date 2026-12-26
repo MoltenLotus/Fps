@@ -11,6 +11,7 @@ var cfg: GameConfig
 # Validi solo durante il passo in corso.
 var no_sprint := false
 var aiming := false
+var hands_busy := false ## Passo di una manovra: non si spara e non si mira (R39).
 var dry := false ## Sparo premuto a caricatore vuoto o in ricarica.
 
 var _firing := false
@@ -31,7 +32,7 @@ func begin(s: PlayerState, cmd: PlayerCmd, pressed: int) -> void:
 	# Finché l'arma si alza, la pressione che l'ha richiesto non scade.
 	if s.raise > 0:
 		s.raise -= 1
-	else:
+	elif s.climb == PlayerState.Climb.NONE: # Nemmeno durante una manovra.
 		s.fire_buffer = maxi(s.fire_buffer - 1, 0)
 	if s.reload > 0:
 		s.reload -= 1
@@ -51,12 +52,13 @@ func begin(s: PlayerState, cmd: PlayerCmd, pressed: int) -> void:
 		s.fire_buffer = 0
 	if pressed & FIRE and not s.fire_lock:
 		s.fire_buffer = GameConfig.ticks(cfg.fire_buffer_time) + 1
-	if held:
+	hands_busy = s.climb != PlayerState.Climb.NONE
+	if held or (hands_busy and s.fire_buffer > 0): # Il colpo prenotato viene prima dello sprint.
 		if s.sprinting and s.mode == PlayerState.Mode.GROUND:
 			s.raise = cfg.weapons[s.weapon].raise_ticks
 		s.sprint_hold = GameConfig.ticks(cfg.sprint_resume_time) + 1
 	_firing = held & FIRE != 0
-	aiming = held & AIM != 0 and s.draw == 0 and s.reload == 0
+	aiming = held & AIM != 0 and s.draw == 0 and s.reload == 0 and not hands_busy
 	no_sprint = s.sprint_hold > 0 or (s.raise > 0 and s.fire_buffer > 0)
 
 
@@ -70,7 +72,7 @@ func finish(s: PlayerState, cmd: PlayerCmd, pressed: int) -> Shot:
 	var wants := s.fire_buffer > 0 or (_firing and w.automatic)
 	dry = pressed & FIRE != 0 and s.reload > 0
 	var shot: Shot = null
-	if wants and s.draw == 0 and s.reload == 0 and s.raise == 0 and s.cool >> shift & 0xFF == 0 \
+	if wants and not hands_busy and s.draw == 0 and s.reload == 0 and s.raise == 0 and s.cool >> shift & 0xFF == 0 \
 			and s.used >> shift & 0xFF < w.magazine:
 		shot = _fire(s, cmd, w)
 	if s.reload == 0 and s.draw == 0:
@@ -78,7 +80,7 @@ func finish(s: PlayerState, cmd: PlayerCmd, pressed: int) -> Shot:
 		if spent >= w.magazine or (spent > 0 and pressed & PlayerCmd.RELOAD):
 			s.reload = w.reload_ticks
 	# La mira avanza dopo il colpo: vale da quando il suo tempo è trascorso per intero.
-	if aiming and s.raise == 0:
+	if aiming and not hands_busy and s.raise == 0:
 		s.aim = mini(s.aim + 1, w.aim_ticks)
 	else:
 		s.aim = maxi(s.aim - 1, 0)

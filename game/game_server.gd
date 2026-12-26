@@ -335,9 +335,11 @@ func _discard_late(p: Player) -> void:
 func _impose(p: Player) -> void:
 	var held := p.state.prev_buttons
 	var locked := p.state.fire_lock
+	var climb_locked := p.state.climb_lock
 	_simulate(p, p.last_cmd.released())
 	p.state.prev_buttons = held
 	p.state.fire_lock = locked
+	p.state.climb_lock = climb_locked
 	p.imposed_total += 1
 	p.stale += 1
 	p.last_imposed = tick_count
@@ -466,8 +468,7 @@ func _die(p: Player, by: Player, hit: Protocol.Hit = null) -> void:
 	p.hp = 0
 	p.respawn_in = GameConfig.ticks(cfg.respawn_time)
 	p.state.dead = true
-	p.state.vel = Vector3.ZERO
-	p.state.jet_on = false
+	p.state.halt()
 	p.state.reload = 0
 	var k := Protocol.Kill.new()
 	k.tick = tick_count
@@ -549,8 +550,7 @@ func _end_match() -> void:
 			winners.append(v.id)
 	for id: int in players:
 		players[id].state.frozen = true
-		players[id].state.vel = Vector3.ZERO
-		players[id].state.jet_on = false
+		players[id].state.halt()
 	_set_phase(Protocol.Phase.OVER, GameConfig.ticks(cfg.over_time), winners)
 
 

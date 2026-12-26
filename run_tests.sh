@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Esegue le prove. Uso:
-#   ./run_tests.sh                tutte (circa 8 minuti: R15 dura 5 minuti reali)
-#   ./run_tests.sh rapida         tutte tranne le due prove di rete lunghe (meno di 2 minuti)
+#   ./run_tests.sh                tutte (circa 9 minuti: R15 dura 5 minuti reali)
+#   ./run_tests.sh rapida         tutte tranne le due prove di rete lunghe (circa 3 minuti)
 #   ./run_tests.sh rete arena     solo le suite indicate
 #   ./run_tests.sh movimento:r5   solo le prove il cui nome contiene "r5"; con ":-r5" tutte le altre
 # Esce con 0 se tutto passa, 1 se qualcosa fallisce, 3 se qualche prova non si è potuta eseguire. Motore: variabile GODOT, o "godot" nel PATH.
@@ -11,7 +11,7 @@ GODOT="${GODOT:-$([ -x "$HOME/tools/godot" ] && echo "$HOME/tools/godot" || { [ 
 [ -n "$GODOT" ] || { echo "Godot non trovato: imposta la variabile GODOT."; exit 1; }
 
 # Le suite che misurano tempi reali girano dopo quelle di solo calcolo, per non contendersi il processore.
-RAPIDE=(movimento scivolata armi partita bot arena comandi rete mira hud grafica suoni)
+RAPIDE=(movimento scivolata armi partita bot arena comandi manovre manovre_rete rete mira hud grafica suoni)
 # Quelle in finestra misurano i fotogrammi al secondo: girano da sole, senza altre suite accanto.
 FINESTRA=(interfaccia:finestra)
 A_TEMPO=(interfaccia:-finestra processi prestazioni)

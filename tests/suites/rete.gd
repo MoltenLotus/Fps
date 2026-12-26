@@ -558,8 +558,8 @@ func test_partita_piena_e_versione() -> void:
 	check(ninth.end_reason == GameClient.End.FULL, "il nono: Partita piena")
 	check(old.end_reason == GameClient.End.VERSION, "versione diversa rifiutata")
 	# Le versioni già consegnate hanno regole o messaggi diversi.
-	check(Protocol.VERSION == 6, "versione di rete 6")
-	for v: int in [2, 3, 4, 5]:
+	check(Protocol.VERSION == 7, "versione di rete 7")
+	for v: int in [2, 3, 4, 5, 6]:
 		var delivered := lan.join(0, 0, 0, v)
 		lan.run(20)
 		check(delivered.end_reason == GameClient.End.VERSION, "versione %d rifiutata con il suo motivo" % v)
