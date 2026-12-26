@@ -226,6 +226,8 @@ func step(view: BotView) -> BotMove:
 			return _slide(s)
 		Kind.WALL:
 			return _wall(view)
+		Kind.CLIMB:
+			return _climb(view)
 	_shortcut(view)
 	return _walk(s)
 
@@ -298,6 +300,8 @@ func _jet(view: BotView) -> BotMove:
 	var s := view.state
 	var m := BotMove.new(_flat(link.b - s.pos).normalized(), true)
 	if s.mode == MODE.GROUND:
+		if _airborne and s.pos.y > link.b.y - 0.5:
+			return m # Aggrappati e saliti appena oltre il bordo: il resto è a piedi.
 		if _airborne: # Ricaduti senza arrivare.
 			_give_up(view)
 		elif s.fuel < minf((link.b.y - link.a.y) * 0.22, 0.95):
@@ -308,6 +312,18 @@ func _jet(view: BotView) -> BotMove:
 	_airborne = true
 	var over := s.pos.y - link.b.y
 	m.jump = over < 0.25 and (s.jet_on or s.vel.y < 2.8 and s.prev_buttons & PlayerCmd.JUMP == 0)
+	return m
+
+
+## Di corsa sulla linea del tratto, con un salto appena l'ostacolo è alla portata.
+func _climb(view: BotView) -> BotMove:
+	var s := view.state
+	var c := view.cfg
+	var m := BotMove.new(_line(s), true)
+	var gap := link.at - _along(s) - c.radius
+	m.locked = gap < 2.0 and gap > -1.0
+	m.jump = s.mode == MODE.GROUND and s.prev_buttons & PlayerCmd.JUMP == 0 and gap > -c.radius \
+			and gap < lerpf(c.climb_reach, c.climb_reach_fast, minf(s.horizontal_speed() / c.sprint_speed, 1.0)) - 0.1
 	return m
 
 

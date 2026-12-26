@@ -357,6 +357,26 @@ func test_r28_posti_scomodi() -> void:
 		w.server.close()
 
 
+## R43: partendo a contatto con ogni lato di ogni ostacolo nuovo, rivolti verso di esso.
+func test_r43_contatto_con_gli_ostacoli() -> void:
+	var worst := 0.0
+	for piece: Dictionary in ArenaData.pieces().filter(func(p: Dictionary) -> bool: return p.kind in ["low_wall", "crate"]):
+		for side: Vector3 in [Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]:
+			for seed_ in 3:
+				var w := BotWatch.new(D.NORMAL, seed_ + 1)
+				w.server.bot_count = 1
+				w.run(1)
+				var p: GameServer.Player = w.server.players.values()[0]
+				var at: Vector3 = piece.pos + side * (piece.size * 0.5 + Vector3.ONE * 0.41)
+				p.state.respawn(Vector3(at.x, 0.01, at.z))
+				p.brain._aim.yaw = atan2(side.x, side.z)
+				w.run(600)
+				worst = maxf(worst, w.still)
+				check(w.still <= 3.0 and w.outside == 0, "%s, lato %s: fermo per %.1f s" % [piece.pos, side, w.still])
+				w.server.close()
+	note("a contatto con gli ostacoli: fermi al massimo %.1f s" % worst)
+
+
 # --- Partita ---
 
 func test_r28_dieci_minuti() -> void:
@@ -367,6 +387,7 @@ func test_r28_dieci_minuti() -> void:
 	check(w.total(&"walls") >= 10, "corse sui muri: %d" % w.total(&"walls"))
 	for zone: String in ["suolo", "piattaforma media", "corridoio", "passaggio basso"]:
 		check(w.zones.get(zone, 1 << 30) <= 10800, "%s visitato entro 3 minuti (%s)" % [zone, w.zones.get(zone, "mai")])
+	check(w.total(&"vaults") >= 10 and w.total(&"ups") >= 10, "scavalcamenti %d, arrampicate %d" % [w.total(&"vaults"), w.total(&"ups")])
 	check(w.still <= 3.0, "senza nemici in vista: fermo per %.1f s" % w.still)
 	check(w.still_any <= 6.0, "in ogni caso: fermo per %.1f s" % w.still_any)
 	check(w.outside == 0, "%d passi fuori dall'arena" % w.outside)
@@ -377,6 +398,7 @@ func test_r28_dieci_minuti() -> void:
 	check(w.total(&"jets_fighting") > 20 and w.total(&"slides_fighting") > 20 and w.total(&"jumps_fighting") > 20, "in combattimento si salta, si vola e si scivola")
 	note("a testa almeno %d accensioni e %d scivolate; %d corse sui muri; %d uccisioni; colpi per arma %s" % [
 			w.least(&"jets"), w.least(&"slides"), w.total(&"walls"), w.total(&"kills"), w.weapon_shots])
+	note("%d scavalcamenti, %d arrampicate" % [w.total(&"vaults"), w.total(&"ups")])
 	note("con nemici in vista: %d salti, %d accensioni, %d scivolate" % [w.total(&"jumps_fighting"), w.total(&"jets_fighting"), w.total(&"slides_fighting")])
 	note("fermi al massimo %.1f s senza nemici, %.1f s in tutto; prime visite, s: %s" % [w.still, w.still_any,
 			w.zones.keys().map(func(z: String) -> String: return "%s %.0f" % [z, w.zones[z] / 60.0])])

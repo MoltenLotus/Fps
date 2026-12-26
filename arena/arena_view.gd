@@ -7,8 +7,10 @@ const COLORS := {
 	"floor": Color("59626d"), "platform": Color("76828f"), "platform_high": Color("7d759c"),
 	"run_wall": Color("1c8580"), "tunnel": Color("a98a3c"), "cover": Color("66707d"),
 	"block": Color("76828f"), "ramp_ok": Color("5c8f50"), "ramp_no": Color("a35044"),
+	"low_wall": Color("6f7d74"), "crate": Color("7b7263"),
 }
-const EDGE := {"run_wall": Color("6ffff0"), "platform": Color("ffb35c"), "platform_high": Color("ffb35c"), "tunnel": Color("ffe28a")}
+const EDGE := {"run_wall": Color("6ffff0"), "platform": Color("ffb35c"), "platform_high": Color("ffb35c"), "tunnel": Color("ffe28a"),
+	"low_wall": Color("ffb35c"), "crate": Color("ffb35c")}
 
 
 func _ready() -> void:

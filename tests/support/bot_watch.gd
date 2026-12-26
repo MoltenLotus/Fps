@@ -11,12 +11,15 @@ class Tally:
 	var jets := 0
 	var slides := 0
 	var walls := 0
+	var vaults := 0
+	var ups := 0
 	var jets_fighting := 0 ## Con un nemico in vista.
 	var slides_fighting := 0
 	var jumps_fighting := 0
 	var kills := 0
 	var was_jet := false
 	var was_mode := 0
+	var was_climb := 0
 	var was_buttons := 0
 	var was_shots := 0
 	var trail: Array = [] ## [posizione, nemici in vista] dal più vecchio.
@@ -65,6 +68,10 @@ func _note(p: GameServer.Player, t: Tally) -> void:
 		t.slides_fighting += int(s.mode == PlayerState.Mode.SLIDE and fighting)
 		t.walls += int(s.mode == PlayerState.Mode.WALL)
 		t.jumps_fighting += int(fighting and s.mode == PlayerState.Mode.AIR and s.vel.y > 5.0)
+	if s.climb != t.was_climb:
+		t.vaults += int(s.climb == PlayerState.Climb.VAULT)
+		t.ups += int(s.climb == PlayerState.Climb.UP)
+	t.was_climb = s.climb
 	t.was_jet = s.jet_on
 	t.was_mode = s.mode
 	if pressed & PlayerCmd.RELOAD:

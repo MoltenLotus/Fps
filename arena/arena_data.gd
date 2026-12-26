@@ -46,6 +46,11 @@ static func pieces() -> Array:
 		box("platform", Vector3(12, 0, 10), Vector3(16, 1, 14)),
 		box("platform", Vector3(21, 0, -4), Vector3(27, 4, 2)),
 		box("platform_high", Vector3(21, 0, 2), Vector3(27, 8, 8)),
+		# Muretti da scavalcare e casse su cui arrampicarsi.
+		box("low_wall", Vector3(-9.2, 0, 3), Vector3(-8.8, 0.9, 7)),
+		box("low_wall", Vector3(15, 0, 15.5), Vector3(15.4, 1, 18.5)),
+		box("crate", Vector3(7, 0, 3.5), Vector3(9, 1.5, 5.5)),
+		box("crate", Vector3(-11.5, 0, 9), Vector3(-9.5, 1.8, 11)),
 		# Passaggio basso: luce 1,2 m, lungo 1 m.
 		box("tunnel", Vector3(-14, 1.2, 12), Vector3(-13, 2.2, 15)),
 		box("tunnel", Vector3(-14, 0, 12), Vector3(-13, 1.2, 12.4)),

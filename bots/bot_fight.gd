@@ -175,6 +175,15 @@ func trigger(view: BotView, c: BotView.Contact, off: float) -> int:
 		return b
 	if w.zoom >= 2.0 and s.aim < w.aim_ticks:
 		return b
-	if w.automatic or s.prev_buttons & PlayerCmd.FIRE == 0:
+	if s.sprinting and s.mode == MODE.GROUND:
+		return PlayerCmd.AIM # Prima si alza l'arma.
+	if _ready(s) and (w.automatic or s.prev_buttons & PlayerCmd.FIRE == 0):
 		b |= PlayerCmd.FIRE
 	return b
+
+
+## Il colpo partirebbe nel prossimo passo: una pressione prenotata potrebbe partire quando il nemico
+## non c'è più. Una raffica già iniziata invece si tiene.
+func _ready(s: PlayerState) -> bool:
+	return s.raise <= 1 and s.climb == PlayerState.Climb.NONE \
+			and (s.prev_buttons & PlayerCmd.FIRE != 0 or s.cool >> s.weapon * 8 & 0xFF <= 1)

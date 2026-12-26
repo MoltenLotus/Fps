@@ -179,10 +179,12 @@ func _patrol(view: BotView) -> void:
 ## Prima il tipo di passaggio, così nessuno resta raro, poi quale: meglio vicino, e meglio dove non
 ## si è ancora stati. Chi ha scelto un'arma da lontano va in alto.
 func _pick_errand(view: BotView) -> void:
-	var kind := ArenaRoutes.Kind.JET if _habit > 20.0 else rng.randi_range(ArenaRoutes.Kind.JET, ArenaRoutes.Kind.WALL)
+	var kind := ArenaRoutes.Kind.JET if _habit > 20.0 else rng.randi_range(ArenaRoutes.Kind.JET, ArenaRoutes.Kind.CLIMB)
 	var best := INF
 	for l in view.routes.passages:
 		var cost: float = l.a.distance_to(view.state.pos) + _done.get(l.id, 0) * 40.0 + rng.randf() * 25.0
+		if l.kind == ArenaRoutes.Kind.CLIMB and l.b.y > l.a.y:
+			cost -= 60.0 # I muretti si scavalcano già per strada, sulle casse si sale solo apposta.
 		if l.kind == kind and cost < best:
 			best = cost
 			_errand = l

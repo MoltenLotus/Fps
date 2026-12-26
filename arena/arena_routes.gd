@@ -9,6 +9,7 @@ enum Kind {
 	JET, ## Salto e spinta verso un piano alto, partendo di fronte al bordo.
 	SLIDE, ## Scivolata sotto un ostacolo a metà tratto; `at`: metri dalla partenza all'ingresso.
 	WALL, ## Corsa su un muro; `at`: metri dalla partenza al salto, `side`: verso la parete.
+	CLIMB, ## Salto contro un ostacolo da scavalcare, o su cui salire se `b` sta più in alto.
 }
 
 const MAX_WALK := 20.0 ## Lunghezza massima di un tratto ricavato da solo.
@@ -32,9 +33,13 @@ const POINTS := {
 	"dietro_rampa": Vector3(6, 0, 17), "sud_3": Vector3(11, 0, 17), "sud_4": Vector3(20, 0, 16), "sud_est": Vector3(28.4, 0, 12),
 	"gradino_o": Vector3(10.3, 0, 12), "gradino_e": Vector3(18, 0, 12), "centro_s": Vector3(11, 0, 6),
 	"piede_rampa": Vector3(-4, 0, 9.6), "davanti_alta": Vector3(18.5, 0, 6),
+	# Ai lati dei muretti e davanti alle casse.
+	"muretto_o": Vector3(-11.5, 0, 5), "muretto_e": Vector3(-6.5, 0, 5),
+	"cassa_o": Vector3(4.5, 0, 4.5), "cassa_n": Vector3(-10.5, 0, 6.8),
 	# In alto.
 	"rampa": Vector3(6, 3, 9.6), "rampa_s": Vector3(6, 3, 13), "bassa": Vector3(14, 1, 12),
 	"media": Vector3(24, 4, -1), "media_n": Vector3(24, 4, -3), "alta": Vector3(24, 8, 5),
+	"cassa_c": Vector3(8, 1.5, 4.5), "cassa_s": Vector3(-10.5, 1.8, 10),
 	"vuoto_o": Vector3(-28.5, 4, -18.95), "vuoto_o2": Vector3(-23, 4, -17),
 	"vuoto_e": Vector3(16.5, 4, -18.95), "vuoto_e2": Vector3(11, 4, -17),
 }
@@ -62,6 +67,12 @@ const PASSAGES: Array[Dictionary] = [
 	{"from": "muro_ne", "to": "muro_no", "kind": Kind.WALL, "at": 5.0, "side": Vector3(0, 0, -1)},
 	{"from": "muro_so", "to": "muro_se", "kind": Kind.WALL, "at": 5.0, "side": Vector3(0, 0, 1)},
 	{"from": "muro_se", "to": "muro_so", "kind": Kind.WALL, "at": 5.0, "side": Vector3(0, 0, 1)},
+	{"from": "muretto_o", "to": "muretto_e", "kind": Kind.CLIMB, "both": true},
+	{"from": "sud_3", "to": "sud_4", "kind": Kind.CLIMB, "both": true},
+	{"from": "cassa_o", "to": "cassa_c", "kind": Kind.CLIMB},
+	{"from": "cassa_c", "to": "centro_s", "kind": Kind.WALK},
+	{"from": "cassa_n", "to": "cassa_s", "kind": Kind.CLIMB},
+	{"from": "cassa_s", "to": "cassa_n", "kind": Kind.WALK},
 	# Il vuoto di 28 m: parete per tutta la sua durata, salto e jetpack.
 	{"from": "vuoto_o", "to": "vuoto_e", "kind": Kind.WALL, "at": 8.0, "side": Vector3(0, 0, -1), "hold": 80, "jet": true},
 	{"from": "vuoto_e", "to": "vuoto_o", "kind": Kind.WALL, "at": 8.0, "side": Vector3(0, 0, -1), "hold": 80, "jet": true},
@@ -99,6 +110,10 @@ func _init(world: SimWorld, points_ := POINTS, passages_ := PASSAGES) -> void:
 		_add(names.find(p.from), names.find(p.to), p)
 		if p.get("both", false):
 			_add(names.find(p.to), names.find(p.from), p)
+	for l in passages:
+		if l.kind == Kind.CLIMB: # Distanza dall'ostacolo, a un'altezza che non è un gradino.
+			var hit := world.ray(l.a + Vector3(0, 0.4, 0), Vector3(l.b.x, l.a.y + 0.4, l.b.z), SimWorld.LAYER_SOLID)
+			l.at = l.a.distance_to(hit.position - Vector3(0, 0.4, 0)) if not hit.is_empty() else 0.0
 	for i in points.size():
 		for k in range(i + 1, points.size()):
 			if walkable(world, points[i], points[k]):
