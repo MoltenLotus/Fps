@@ -42,6 +42,7 @@ var target := 0 ## Nemico agganciato, 0 = nessuno.
 var _client: GameClient
 var _eye := Vector3.ZERO
 var _tracks := {} ## id -> [ricomparse e pose, direzione] al fotogramma prima.
+var _grip := 0.0 ## Da quanto una levetta è in uso, da 0 a 1: ai margini della zona morta l'inseguimento non va a scatti.
 var _known := 0 ## Ultimo nemico agganciato, anche se ora non lo è.
 var _held := 0.0 ## Da quanto è lui.
 var _rival := 0 ## Chi potrebbe prenderne il posto, e da quanto.
@@ -57,6 +58,7 @@ func reset() -> void:
 	extra = Vector2.ZERO
 	target = 0
 	_known = 0
+	_grip = 0.0
 	_rival = 0
 	_pull_id = 0
 	_tracks = {}
@@ -89,6 +91,7 @@ func update(client: GameClient, look: Vector2, hand: Hand, level: Level, fractio
 	var limit := deg_to_rad(GameConfig.PITCH_LIMIT_DEG)
 	var total := 0.0
 	for i in steps:
+		_grip = minf(_grip + dt / GameConfig.ASSIST_SWITCH_TIME, 1.0) if hand.moving else 0.0
 		var aim := look + recoil
 		var b := _choose(bodies, aim, dt)
 		var part := 1.0
@@ -97,7 +100,7 @@ func update(client: GameClient, look: Vector2, hand: Hand, level: Level, fractio
 			var weight := _weight(b)
 			part = _slowdown(level, amount, weight, hand.push)
 			if hand.moving:
-				add = _follow(b, level, amount, weight, hand, 1.0 / steps, dt)
+				add = _follow(b, level, amount, weight * _grip * _level_part(b, aim), hand, 1.0 / steps, dt)
 			_held += dt
 		if _pull_id != 0:
 			add += _pull(bodies, aim, hand, dt)
@@ -203,9 +206,17 @@ func _follow(b: Body, level: Level, amount: float, weight: float, hand: Hand, pa
 	var most := deg_to_rad(GameConfig.ASSIST_FOLLOW_MAX[level]) * dt
 	if length > most:
 		out *= most / length
+	var turn_most := most * GameConfig.ASSIST_TURN_MAX
+	out.x = clampf(out.x, -turn_most, turn_most)
 	out *= weight * minf(_held / GameConfig.ASSIST_SWITCH_TIME, 1.0)
 	var wanted := hand.turn.normalized()
 	return out - wanted * minf(out.dot(wanted), 0.0) * _yield(hand.push)
+
+
+## Con il nemico quasi in verticale un piccolo spostamento chiede mezzo giro della visuale:
+## lì inseguimento e richiamo svaniscono.
+static func _level_part(b: Body, aim: Vector2) -> float:
+	return 1.0 - smoothstep(deg_to_rad(GameConfig.ASSIST_STEEP_FROM), deg_to_rad(GameConfig.ASSIST_STEEP_FULL), maxf(absf(b.dir.y), absf(aim.y)))
 
 
 func _start_pull(bodies: Array[Body], aim: Vector2) -> void:
@@ -234,7 +245,7 @@ func _pull(bodies: Array[Body], aim: Vector2, hand: Hand, dt: float) -> Vector2:
 		var length := _span(d, b.dir.y)
 		if hand.turn.dot(d) < 0.0 or length < 1e-6:
 			break
-		var step := minf(minf(deg_to_rad(GameConfig.ASSIST_PULL_SPEED) * minf(dt, _pull_left), _pull_room), length)
+		var step := minf(minf(deg_to_rad(GameConfig.ASSIST_PULL_SPEED) * _level_part(b, aim) * minf(dt, _pull_left), _pull_room), length)
 		_pull_left -= dt
 		_pull_room -= step
 		if _pull_left <= 1e-6 or _pull_room <= 1e-6:
