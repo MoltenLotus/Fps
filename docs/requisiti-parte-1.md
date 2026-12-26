@@ -18,7 +18,7 @@ Decisioni già prese: Godot 4.8 e GDScript; prima PC Windows, poi console; rete 
 **R2. Corsa, sprint, abbassarsi**
 - Corsa 5,0 m/s; sprint 7,5 m/s; abbassato 2,5 m/s [REG]. In diagonale non si va più veloci.
 - Da fermo a 5,0 m/s, e viceversa, in massimo 0,15 s [REG].
-- Lo sprint vale solo in avanti (entro 45°) e finisce fermandosi o indietreggiando. Abbassarsi o scivolare lo sospende: se il comando di scatto è ancora attivo e si avanza, riprende da solo appena ci si rialza.
+- Lo sprint vale solo in avanti (entro 45°) e finisce soltanto smettendo di avanzare (comando rilasciato o indietro) o, da tastiera, rilasciando Shift. Ripremere L3 non lo spegne mai (R9). Abbassarsi o scivolare lo sospende: se il comando di scatto è ancora attivo e si avanza, riprende da solo appena ci si rialza.
 - Velocità orizzontale massima assoluta 12 m/s; velocità di caduta massima 40 m/s [REG].
 
 **R3. Salto**
@@ -29,7 +29,7 @@ Decisioni già prese: Godot 4.8 e GDScript; prima PC Windows, poi console; rete 
 
 **R4. Scivolata**
 - **Da terra**: parte premendo "abbassati" in sprint, ad almeno 6,5 m/s [REG]. Senza sprint, o sotto quella velocità, "abbassati" resta accovacciamento.
-- **Un tocco basta**: la scivolata si completa anche rilasciando subito. Parte a 10 m/s e scende a 5 m/s in 0,8 s: circa **6 m** percorsi [REG]. La interrompono solo il salto, un ostacolo o la fine del suolo.
+- **Un tocco basta**: la scivolata si completa anche rilasciando subito. Parte a 10 m/s e scende a 5 m/s in **0,4 s**: circa **3 m** percorsi [REG]. La interrompono solo il salto, un ostacolo o la fine del suolo.
 - **Dopo un salto**: premendo "abbassati" in aria la scivolata parte al primo passo a terra se:
   - ci si è staccati da terra (salto o bordo) in sprint o in scivolata, o si è corso su un muro durante il volo; jetpack e salto dal muro non lo annullano;
   - all'atterraggio la velocità orizzontale è almeno 6,5 m/s;
@@ -40,7 +40,7 @@ Decisioni già prese: Godot 4.8 e GDScript; prima PC Windows, poi console; rete 
 - **Attesa**: nuova scivolata dopo 0,5 s dalla fine della precedente, comunque sia finita [REG]. Se all'atterraggio o alla pressione l'attesa è in corso, la scivolata non parte e non resta in coda: tasto tenuto = accovacciati.
 - **Alla fine**: se si avanza con lo sprint attivo si torna a correre da soli, senza ripremere L3. Se il tasto è ancora tenuto si resta abbassati fino al rilascio.
 - Saltando durante la scivolata si conserva la velocità orizzontale. Se all'atterraggio sono prenotati salto e scivolata, vince il salto.
-- **Nessun vantaggio nuovo**: ogni scivolata parte a 10 m/s, qualunque sia la velocità di arrivo. Restano validi il massimo di 12 m/s, i 27 m senza muro e il vuoto da 28 m non superabile senza muro (R8), anche concatenando salti e scivolate.
+- **Nessun vantaggio nuovo**: ogni scivolata parte a 10 m/s, qualunque sia la velocità di arrivo. Restano validi il massimo di 12 m/s, i 27 m senza muro e il vuoto da 28 m non superabile senza muro (R8), anche concatenando salti e scivolate. A terra, ripetendo scivolata e attesa, la velocità media non supera quella dello sprint (7,5 m/s, ±5%).
 - Si passa sotto un ostacolo con luce di 1,2 m. Se manca spazio per alzarsi si resta abbassati, senza compenetrazioni.
 
 **R5. Jetpack con carburante**
@@ -85,7 +85,7 @@ Decisioni già prese: Godot 4.8 e GDScript; prima PC Windows, poi console; rete 
 | Piattaforma alta | 8,0 m | dalla media con salto + jetpack (+4,0 m); mai da terra senza muri (limite 7,2 m) |
 | Corridoio per i muri | 2 pareti lunghe 16 m, alte 6 m, distanti 4 m | corsa sul muro e passaggio all'altra parete |
 | Vuoto tra due piattaforme a 4,0 m | 28 m, con parete laterale continua | jetpack da solo: massimo 27 m; salto + muro + salto dal muro + jetpack: circa 32 m |
-| Passaggio basso | luce 1,2 m, lungo 5 m | scivolata (6 m) |
+| Passaggio basso | luce 1,2 m, lungo 1,0 m [REG] | scivolata (3 m): con il corpo se ne impegnano 1,8 (1,0 + 2 × 0,4), margine 1,2 m. Partendo con il centro del corpo tra 0,5 e 1,5 m dall'ingresso si esce già in piedi, senza restare abbassati; in piedi non si passa |
 | Zona coperta | soffitto a 3,0 m | prova degli urti con jetpack |
 | Rampe | 30° e 50° | la prima si sale, la seconda no |
 
@@ -101,7 +101,7 @@ Decisioni già prese: Godot 4.8 e GDScript; prima PC Windows, poi console; rete 
 |---|---|---|
 | Muoversi | W A S D | levetta sinistra |
 | Guardare | mouse | levetta destra |
-| Sprint | Shift sinistro (tenere) | pressione levetta sinistra, L3 (attiva; ripremendo si spegne) |
+| Sprint | Shift sinistro (tenere) | pressione levetta sinistra, L3 (basta un tocco; ripremendo resta attivo) |
 | Salto, jetpack (in aria, tenere), salto dal muro | Spazio | A / Croce |
 | Abbassarsi (senza sprint) | Ctrl sinistro (tenere) | B / Cerchio (tenere) |
 | Scivolare (in sprint, o in aria dopo uno sprint) | Ctrl sinistro (basta un tocco) | B / Cerchio (basta un tocco) |
@@ -109,7 +109,7 @@ Decisioni già prese: Godot 4.8 e GDScript; prima PC Windows, poi console; rete 
 | Menu: scegli, conferma, indietro | mouse o frecce, Invio, Esc | croce direzionale, A / Croce, B / Cerchio |
 
 - Zona morta delle levette 0,15 [REG]: a levetta ferma non c'è deriva. La velocità segue l'inclinazione della levetta.
-- Lo sprint del pad resta attivo durante salto, scivolata e accovacciamento; si spegne fermandosi, indietreggiando o ripremendo L3. In scivolata L3 può solo accenderlo, mai spegnerlo.
+- Lo sprint del pad resta attivo durante salto, scivolata e accovacciamento; si spegne soltanto quando la levetta non è più in avanti (rilasciata, solo di lato o indietro), oltre che in pausa o scollegando il pad. L3 può solo accenderlo, mai spegnerlo: premuto a raffica, a terra, in aria, sul muro o in scivolata, non cambia nulla se è già attivo. A levetta ferma L3 non ha effetto. Per ripartire dopo essersi fermati si ripreme L3.
 - Scollegando il pad i suoi comandi si azzerano entro 0,1 s e tastiera e mouse continuano a funzionare.
 
 **R10. Menu minimo**, in italiano: Gioca da solo, Ospita, Entra (campo IP e pulsante), Impostazioni, Esci.
@@ -134,7 +134,7 @@ Decisioni già prese: Godot 4.8 e GDScript; prima PC Windows, poi console; rete 
 - Un giocatore ospita e gioca; nessun server a pagamento. Da 2 a **8 giocatori**, host compreso [REG]. Porta UDP 24567 [REG].
 - In rete locale si entra in partita entro 3 s dalla conferma. Si può entrare a partita iniziata.
 - Il menu "Ospita" mostra gli indirizzi locali e la porta. Se la porta è occupata lo dice e torna al menu.
-- Versioni diverse del gioco non si collegano e ricevono un messaggio chiaro. Ogni modifica alle regole di movimento aumenta la versione di rete: con la nuova scivolata (R4) le versioni già consegnate non entrano più, né come client né come host, e tutti devono aggiornare.
+- Versioni diverse del gioco non si collegano e ricevono un messaggio chiaro. Ogni modifica alle regole di movimento aumenta la versione di rete: con la scivolata da 0,4 s (R4) e il passaggio basso accorciato (R8) passa da 3 a **4**; le versioni già consegnate non entrano più, né come client né come host, e tutti devono aggiornare.
 - Limite noto: da case diverse può servire aprire la porta sul router; con alcuni operatori non basta. Va detto nel menu.
 
 **R14. Server autorevole**
@@ -168,6 +168,8 @@ Decisioni già prese: Godot 4.8 e GDScript; prima PC Windows, poi console; rete 
 | Muri in sequenza | la quarta corsa senza toccare terra non parte |
 | Velocità alta contro spigoli o pareti sottili (0,2 m) | nessun attraversamento a 12 m/s in orizzontale e 40 m/s in caduta |
 | PC lento (20 fotogrammi al secondo) | stesse altezze e distanze entro le tolleranze |
+| L3 premuto a raffica avanzando (a terra, in aria, sul muro, in scivolata) | lo sprint resta attivo a ogni pressione, senza cali di velocità né interruzioni dell'oscillazione dovuti a L3 |
+| Levetta rilasciata o indietro, anche in aria, poi di nuovo avanti | velocità normale finché non si ripreme L3 |
 | Cerchio premuto in aria dopo un salto da fermo o a velocità normale | nessuna scivolata; se tenuto, accovacciati all'atterraggio |
 | Salto in sprint, ma atterraggio sotto 6,5 m/s (urto, frenata) | nessuna scivolata; se tenuto, accovacciati |
 | Cerchio in aria, poi aggancio a un muro | la corsa sul muro non cambia; la pressione vale all'atterraggio se tenuta o entro 0,75 s |
