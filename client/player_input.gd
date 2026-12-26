@@ -20,7 +20,7 @@ var _pads := {} ## dispositivo -> {axes, buttons}
 var _pad_sprint := false ## Acceso da L3, dura finché si avanza.
 var _not_forward := 0 ## Passi consecutivi con la levetta non in avanti.
 var _l3_left := 0 ## Passi in cui un L3 premuto senza avanzare vale ancora.
-var _backward := false
+var _back_steps := 0 ## Passi consecutivi con la levetta indietro.
 
 
 func _ready() -> void:
@@ -66,7 +66,6 @@ func _input(event: InputEvent) -> void:
 		if action == "" or (action in ["sprint", "crouch"] and event.location == KEY_LOCATION_RIGHT):
 			return
 		_set_action(action, event.pressed)
-		_check_backward()
 	elif event is InputEventJoypadButton:
 		var pad := _pad(event.device)
 		if event.button_index == JOY_BUTTON_LEFT_STICK:
@@ -87,7 +86,6 @@ func _input(event: InputEvent) -> void:
 				pad.buttons.erase(action)
 	elif event is InputEventJoypadMotion:
 		_pad(event.device).axes[event.axis] = event.axis_value
-		_check_backward()
 	elif event is InputEventMouseMotion and enabled:
 		var k := deg_to_rad(GameConfig.MOUSE_DEG_PER_PIXEL * settings.mouse_sens)
 		_turn(-event.screen_relative.x * k, -event.screen_relative.y * k)
@@ -171,23 +169,25 @@ func _stop_pad_sprint() -> void:
 	_pad_sprint = false
 	_not_forward = 0
 	_l3_left = 0
-	_backward = false
+	_back_steps = 0
 
 
-## Andare indietro spegne subito lo sprint del pad, anche per meno di un passo. Una levetta
-## vera spinta di lato non dà mai zero esatto in verticale: entro circa 9° conta come laterale.
-func _check_backward() -> void:
-	var move := _direction()
-	var back := move.y < -GameConfig.STICK_DEADZONE * move.length()
-	if back and not _backward:
-		_stop_pad_sprint()
-	_backward = back
+## Oltre STICK_BACK_DEG si va indietro. Di lato una levetta vera oscilla un po' anche
+## all'indietro: conta ancora come laterale.
+func _going_back(move: Vector2) -> bool:
+	return move.y < cos(deg_to_rad(GameConfig.STICK_BACK_DEG)) * move.length()
 
 
 ## Un passo di simulazione: L3 premuto da poco vale appena si avanza; senza avanzare lo
 ## sprint resta acceso per un breve tempo, così una curva stretta non lo annulla.
 ## Abbassarsi lo sospende soltanto, e se ne occupa la simulazione.
 func _step_pad_sprint(move: Vector2) -> void:
+	# Il pad manda i due assi uno alla volta: tornando avanti da un lato la levetta può sembrare
+	# indietro per un istante. Servono due passi di fila.
+	_back_steps = _back_steps + 1 if _going_back(move) else 0
+	if _back_steps == 2:
+		_pad_sprint = false
+		_l3_left = 0
 	if _advancing(move):
 		_pad_sprint = _pad_sprint or _l3_left > 0
 		_l3_left = 0

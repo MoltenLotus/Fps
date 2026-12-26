@@ -111,6 +111,7 @@ const BOB_IN_TIME := 0.25
 const BOB_OUT_TIME := 0.2
 const STICK_DEADZONE := 0.15
 const STICK_SIDE_DEG := 81.0 ## Oltre questo angolo dall'avanti la levetta conta come tutta di lato.
+const STICK_BACK_DEG := 115.0 ## Oltre questo angolo dall'avanti la levetta va indietro: sprint spento subito.
 const PAD_SPRINT_GRACE := 0.25 ## Tempo massimo con la levetta non in avanti prima di perdere lo sprint.
 const L3_BUFFER_TIME := 0.25 ## Validità di L3 premuto prima di spingere la levetta in avanti.
 const MOUSE_DEG_PER_PIXEL := 0.022

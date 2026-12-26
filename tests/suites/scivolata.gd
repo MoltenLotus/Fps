@@ -261,13 +261,13 @@ func _check_ended(r: SlideRig, what: String) -> void:
 	r.release()
 
 
-## Levetta non in avanti per più di 0,25 s (15 passi), oppure indietro anche per meno di un
-## passo, in ogni stato: lo sprint finisce e non riparte finché non si ripreme L3.
+## Levetta non in avanti per più di 0,25 s (15 passi), oppure indietro per due passi,
+## in ogni stato: lo sprint finisce e non riparte finché non si ripreme L3.
 func test_sprint_finisce_con_la_levetta() -> void:
 	var r := SlideRig.new(tree)
 	for mode: PlayerState.Mode in [M.GROUND, M.AIR, M.WALL, M.SLIDE]:
-		for case: Array in [[Vector2.ZERO, [16, 24]], [_tilt(84), [16, 24]], [_tilt(-90), [16, 24]], [_tilt(93), [16, 24]],
-				[Vector2(0, 1), [0, 1, 10]], [Vector2(0.7, 0.7), [0, 1, 10]]]:
+		for case: Array in [[Vector2.ZERO, [16, 24]], [_tilt(84), [16, 24]], [_tilt(-90), [16, 24]], [_tilt(93), [16, 24]], [_tilt(-112), [16, 24]],
+				[Vector2(0, 1), [2, 10]], [_tilt(118), [2, 10]], [Vector2(0.7, 0.7), [2, 10]]]:
 			for ticks: int in case[1]:
 				_reach(r, mode)
 				_stick(r, case[0])
@@ -281,7 +281,7 @@ func test_sprint_finisce_con_la_levetta() -> void:
 func test_curva_stretta_non_annulla() -> void:
 	var r := SlideRig.new(tree)
 	for mode: PlayerState.Mode in [M.GROUND, M.AIR, M.WALL, M.SLIDE]:
-		for stick: Vector2 in [_tilt(75), _tilt(-82), _tilt(90), _tilt(-93), Vector2.ZERO]:
+		for stick: Vector2 in [_tilt(75), _tilt(-82), _tilt(90), _tilt(-93), _tilt(102), _tilt(-112), Vector2.ZERO]:
 			for ticks: int in [0, 1, 12, 15]:
 				var what := "stato %d, levetta %s per %d passi" % [mode, stick, ticks]
 				_reach(r, mode)
@@ -296,6 +296,16 @@ func test_curva_stretta_non_annulla() -> void:
 						break
 				check(r.state().sprinting and r.state().horizontal_speed() > 7.4, what + ": riprende da solo")
 				r.release()
+	# Levetta tutta di lato che trema di ±12° attorno a 90° e oltre.
+	for phase in 6:
+		for hz: float in [4.0, 7.0, 10.0]:
+			_reach(r, M.GROUND)
+			for i in 14:
+				_stick(r, _tilt(90.0 + 12.0 * sin(TAU * hz * i / 60.0 + phase)))
+				r.run(1)
+			_stick(r, Vector2(0, -1))
+			r.run(15)
+			check(r.state().sprinting, "tremolio di lato a %d Hz, fase %d" % [hz, phase])
 	# Due incertezze brevi non si sommano.
 	_reach(r, M.GROUND)
 	for i in 4:
@@ -357,6 +367,7 @@ func test_l3_prima_della_levetta() -> void:
 				r.run(16)
 			"indietro":
 				_stick(r, Vector2(0, 1))
+				r.run(2)
 				_stick(r, Vector2.ZERO)
 			"pausa":
 				r.app.player_input.enabled = false
