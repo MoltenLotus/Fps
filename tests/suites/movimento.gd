@@ -682,6 +682,23 @@ func test_limite_urto_frontale() -> void:
 		check(r.s.pos.z > -10.61, "non attraversa")
 
 
+## A terra contro un ostacolo la velocità è quella vera: zero di fronte, lungo la parete di lato.
+func test_limite_corsa_contro_ostacoli() -> void:
+	for low: bool in [false, true]:
+		var piece := ArenaData.box("w", Vector3(-80, 1.2 if low else 0.0, -5), Vector3(80, 4, -4))
+		for case: Array in [[0, 5.0], [S, 7.5]]:
+			for deg: float in [0.0, 20.0, 45.0, 70.0]:
+				var r := SimRig.new([piece])
+				r.yaw = deg_to_rad(deg)
+				r.run(150, F, case[0])
+				var from := r.s.pos
+				r.run(30, F, case[0])
+				var what := "%s, %.0f°, %.1f m/s" % ["passaggio basso" if low else "parete", deg, case[1]]
+				near(from.distance_to(r.s.pos) * 2.0, case[1] * sin(deg_to_rad(deg)), 0.1, what + ": metri al secondo")
+				near(r.s.horizontal_speed(), case[1] * sin(deg_to_rad(deg)), 0.1, what + ": velocità")
+				check(r.s.pos.z > -3.61, what + ": non attraversa")
+
+
 func test_limite_terra_e_muro() -> void:
 	var r := SimRig.new([wall_left()], Vector3(0, 0.01, 0))
 	attach(r)

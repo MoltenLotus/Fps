@@ -430,8 +430,14 @@ func _step_up(s: PlayerState, rem: Vector3, nh: Vector3) -> bool:
 	if nh == Vector3.ZERO or rem.dot(nh) >= 0.0:
 		return false
 	var idx := world.blocking_index(rem)
-	var top := _ledge_top(world.result.get_collision_point(idx), nh, s.pos.y)
+	var point := world.result.get_collision_point(idx)
+	var top := _ledge_top(point, nh, s.pos.y)
 	if is_nan(top) or top - s.pos.y > cfg.step_height + 0.01:
+		return false
+	# Il contatto deve stare sul gradino. Più in alto c'è una parete o un passaggio basso: il
+	# piano trovato è solo il pavimento, e scambiarlo per un gradino terrebbe fermi contro il
+	# muro con la velocità intatta.
+	if point.y > top + 0.04:
 		return false
 	var lift := maxf(top - s.pos.y, 0.0) + 0.01
 	if world.sweep(s.pos, Vector3(0, lift, 0), s.crouched):
