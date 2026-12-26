@@ -266,7 +266,7 @@ func _check_ended(r: SlideRig, what: String) -> void:
 func test_sprint_finisce_con_la_levetta() -> void:
 	var r := SlideRig.new(tree)
 	for mode: PlayerState.Mode in [M.GROUND, M.AIR, M.WALL, M.SLIDE]:
-		for case: Array in [[Vector2.ZERO, [16, 24]], [_tilt(75), [16, 24]], [_tilt(-90), [16, 24]], [_tilt(93), [16, 24]],
+		for case: Array in [[Vector2.ZERO, [16, 24]], [_tilt(84), [16, 24]], [_tilt(-90), [16, 24]], [_tilt(93), [16, 24]],
 				[Vector2(0, 1), [0, 1, 10]], [Vector2(0.7, 0.7), [0, 1, 10]]]:
 			for ticks: int in case[1]:
 				_reach(r, mode)
@@ -313,14 +313,15 @@ func test_curva_stretta_non_annulla() -> void:
 	check(not _sprint_asked(r), "L3 a raffica di lato: dopo 0,25 s spento")
 	r.release()
 	# Oltre i 45° ma ancora in avanti: velocità normale, sprint solo sospeso.
-	_reach(r, M.GROUND)
-	_stick(r, _tilt(60))
-	r.run(60)
-	check(not r.state().sprinting, "a 60° velocità normale")
-	_stick(r, Vector2(0, -1))
-	r.run(15)
-	check(r.state().sprinting, "a 60° resta attivo")
-	r.release()
+	for deg: int in [60, 75, 79]:
+		_reach(r, M.GROUND)
+		_stick(r, _tilt(deg))
+		r.run(60)
+		check(not r.state().sprinting, "a %d° velocità normale" % deg)
+		_stick(r, Vector2(0, -1))
+		r.run(15)
+		check(r.state().sprinting, "a %d° resta attivo" % deg)
+		r.release()
 	await r.close()
 
 

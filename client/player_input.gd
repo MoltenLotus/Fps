@@ -6,9 +6,6 @@ extends Node
 const KEYS := {KEY_W: "up", KEY_S: "down", KEY_A: "left", KEY_D: "right",
 		KEY_SHIFT: "sprint", KEY_SPACE: "jump", KEY_CTRL: "crouch"}
 const PAD_BUTTONS := {JOY_BUTTON_A: "jump", JOY_BUTTON_B: "crouch"}
-const PAD_SPRINT_GRACE := 0.25 ## Tempo massimo con la levetta non in avanti prima di perdere lo sprint.
-const L3_BUFFER_TIME := 0.25 ## Validità di L3 premuto prima di spingere la levetta in avanti.
-const STICK_SIDE_DEG := 70.0 ## Oltre questo angolo dall'avanti la levetta conta come tutta di lato.
 
 var settings: Settings
 var enabled := false ## Falso in menu e pausa: comandi neutri.
@@ -80,7 +77,7 @@ func _input(event: InputEvent) -> void:
 					_pad_sprint = true
 					_not_forward = 0
 				else:
-					_l3_left = GameConfig.ticks(L3_BUFFER_TIME) + 1
+					_l3_left = GameConfig.ticks(GameConfig.L3_BUFFER_TIME) + 1
 		elif PAD_BUTTONS.has(event.button_index):
 			var action: String = PAD_BUTTONS[event.button_index]
 			if event.pressed:
@@ -167,7 +164,7 @@ func _direction() -> Vector2:
 
 ## Vero se si va in avanti, anche in diagonale; quasi di lato non basta.
 func _advancing(move: Vector2) -> bool:
-	return move.y > cos(deg_to_rad(STICK_SIDE_DEG)) * move.length()
+	return move.y > cos(deg_to_rad(GameConfig.STICK_SIDE_DEG)) * move.length()
 
 
 func _stop_pad_sprint() -> void:
@@ -198,7 +195,7 @@ func _step_pad_sprint(move: Vector2) -> void:
 	else:
 		_l3_left = maxi(_l3_left - 1, 0)
 		_not_forward += 1
-		if _not_forward > GameConfig.ticks(PAD_SPRINT_GRACE):
+		if _not_forward > GameConfig.ticks(GameConfig.PAD_SPRINT_GRACE):
 			_pad_sprint = false
 
 
