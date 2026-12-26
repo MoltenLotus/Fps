@@ -79,6 +79,20 @@ func axis(index: JoyAxis, value: float, device := 0) -> void:
 	send(e)
 
 
+func click(index: MouseButton, pressed: bool) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = index
+	e.pressed = pressed
+	e.position = Vector2(1200, 600)
+	e.global_position = e.position
+	send(e)
+
+
+func wheel(index: MouseButton) -> void:
+	click(index, true)
+	click(index, false)
+
+
 func mouse(rel: Vector2) -> void:
 	var e := InputEventMouseMotion.new()
 	e.relative = rel
@@ -91,9 +105,10 @@ func focused() -> String:
 	return c.text if c is Button else ("" if c == null else c.get_class())
 
 
-## Avvia una partita da solo e aspetta di essere nell'arena.
-func solo() -> void:
-	app.play_solo()
+## Avvia una partita da solo e aspetta di essere nell'arena. I bot delle prove stanno fermi.
+func solo(bots := 0) -> void:
+	app.play_solo(bots)
+	app.session.server.brain_factory = func(_d: int, _s: int) -> BotBrain: return StillBot.new()
 	while app.view == null:
 		await tree.physics_frame
 	await frames(3)

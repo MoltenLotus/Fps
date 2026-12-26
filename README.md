@@ -1,6 +1,6 @@
 # Progetto FPS
 
-Base di uno sparatutto in prima persona con jetpack e corsa sui muri: un'arena di prova da percorrere da soli o in rete, fino a 8 giocatori. Nome provvisorio. Requisiti in `docs/requisiti-parte-1.md`, struttura del codice in `docs/architettura.md`.
+Sparatutto in prima persona con jetpack e corsa sui muri: tutti contro tutti in un'arena di prova, da soli contro i bot o in rete, fino a 8 partecipanti. Nome provvisorio. Requisiti in `docs/requisiti-parte-1.md` e `docs/requisiti-parte-2.md`, struttura del codice in `docs/architettura.md`.
 
 ## Avviare
 - **Windows**: apri `build/windows/ProgettoFPS.exe` (si crea con `./build_windows.sh`). Il file non è firmato, quindi Windows può mostrare un avviso al primo avvio.
@@ -14,6 +14,11 @@ Base di uno sparatutto in prima persona con jetpack e corsa sui muri: un'arena d
 | Salto; in aria, ripremuto e tenuto: jetpack; sul muro: salto dal muro | Spazio | A / Croce |
 | Abbassarsi (senza sprint) | Ctrl sinistro (tenere) | B / Cerchio (tenere) |
 | Scivolare (in sprint, o in aria dopo uno sprint) | Ctrl sinistro (basta un tocco) | B / Cerchio (basta un tocco) |
+| Sparare | tasto sinistro | RT / R2 |
+| Mirare (tenere) | tasto destro | LT / L2 |
+| Ricaricare | R | X / Quadrato |
+| Cambiare arma | 1, 2, 3 o rotella | Y / Triangolo (arma successiva) |
+| Classifica (tenere) | Tab | View / Create o touchpad |
 | Pausa | Esc | Menu / Options |
 
 In alto a destra compaiono i fotogrammi al secondo (FPS), al massimo quelli del monitor; si spengono da **Impostazioni**, voce "Mostra FPS".
@@ -24,8 +29,17 @@ In sprint la visuale oscilla appena, per distinguere la corsa veloce dal passo n
 
 La corsa sui muri parte da sola: salta accanto a una parete tenendo premuto avanti. Le pareti pensate per correrci sono verde acqua.
 
+In mira la sensibilità si divide per l'ingrandimento. Con il pad c'è un leggero **aiuto alla mira**: vicino a un nemico in vista la levetta rallenta e la visuale ne segue in parte lo spostamento. Non spara e non punta da solo, non agisce attraverso i muri e si spegne usando mouse o tastiera, oppure da **Impostazioni**. Lì si regola anche il **volume** (0 = muto).
+
+## La partita
+**Gioca da solo** e **Ospita** chiedono quanti bot (da 0 a 7) e la difficoltà; la scelta resta salvata. Vince chi arriva a 20 uccisioni, o chi ne ha di più dopo 10 minuti; a parità contano le morti. Poi 10 secondi di classifica e si ricomincia. Senza avversari è un allenamento, senza tempo.
+
+Si hanno sempre tutte le armi, con caricatori infiniti. La vita si rigenera dopo 4 secondi senza danni. Da morti si ricompare dopo 3 secondi, protetti per 1,5 secondi o fino al primo sparo. La pausa ferma la partita solo in solitaria: in rete si continua a poter essere colpiti.
+
+L'apertura del mirino è la dispersione reale dei colpi. I segni di colpo cambiano forma: quattro tratti per il corpo, tratti lunghi con un rombo per la testa, una X piena tra squadrette per l'uccisione. Gli archi attorno al mirino indicano da dove arrivano i danni.
+
 ## Giocare in rete
-1. Chi ospita sceglie **Ospita**, comunica uno degli indirizzi mostrati e preme **Avvia partita**. Se Windows chiede il permesso per la rete, va accettato.
+1. Chi ospita sceglie **Ospita**, comunica uno degli indirizzi mostrati, sceglie i bot e preme **Avvia partita**. Se Windows chiede il permesso per la rete, va accettato.
 2. Gli altri scelgono **Entra**, scrivono l'indirizzo e confermano.
 
 Da case diverse può servire aprire la porta **UDP 24567** sul router di chi ospita e dare agli altri l'indirizzo pubblico; con alcuni operatori non basta. Se chi ospita esce, la partita finisce. Tutti devono avere la stessa versione: con la scivolata più breve e il passaggio basso accorciato quelle precedenti non si collegano più.
@@ -42,11 +56,11 @@ Limiti noti:
 ./run_tests.sh rapida     # senza le due prove di rete lunghe: circa 1 minuto
 ./run_tests.sh movimento  # una o più suite; "movimento:r5" filtra per nome
 ```
-Codice di uscita: 0 se tutto passa, 1 se qualcosa fallisce, 3 se qualche prova non si è potuta eseguire (compare come `SALTATA` e l'esito è `INCOMPLETO`). Suite: `movimento`, `scivolata` (dal tasto alla rete), `arena`, `comandi`, `interfaccia`, `rete` (tempo simulato), `processi` (processi separati), `prestazioni`, `qualita` (R15, 5 minuti reali), `resistenza` (200 ms e 5%, 1 minuto). La prova del pacchetto estrae i dati dall'eseguibile e li fa girare con il motore Linux di distribuzione (`linux_release.x86_64`, nei modelli di esportazione di Godot); se manca, o se l'eseguibile è assente o più vecchio dei sorgenti, risulta non eseguita. Servono Linux, `xvfb-run` (il contatore FPS si prova in una finestra vera) e Godot 4.8, indicato con la variabile `GODOT` se non è nel PATH.
+Codice di uscita: 0 se tutto passa, 1 se qualcosa fallisce, 3 se qualche prova non si è potuta eseguire (compare come `SALTATA` e l'esito è `INCOMPLETO`). Suite: `movimento`, `scivolata` (dal tasto alla rete), `arena`, `comandi`, `mira` (aiuto alla mira), `hud`, `interfaccia`, `rete` (tempo simulato), `processi` (processi separati), `prestazioni`, `qualita` (R15, 5 minuti reali), `resistenza` (200 ms e 5%, 1 minuto). La prova del pacchetto estrae i dati dall'eseguibile e li fa girare con il motore Linux di distribuzione (`linux_release.x86_64`, nei modelli di esportazione di Godot); se manca, o se l'eseguibile è assente o più vecchio dei sorgenti, risulta non eseguita. Servono Linux, `xvfb-run` (il contatore FPS si prova in una finestra vera) e Godot 4.8, indicato con la variabile `GODOT` se non è nel PATH.
 
 Schermate per il controllo visivo:
 ```
-xvfb-run -a -s "-screen 0 1920x1080x24" godot --path . --rendering-driver opengl3 -s tests/shots.gd -- /tmp/shots
+xvfb-run -a -s "-screen 0 1920x1080x24" godot --path . --rendering-driver opengl3 -s tests/shots.gd -- /tmp/shots      # aggiungere "hud" per il solo HUD
 ```
 
 ## Regolare le sensazioni di gioco

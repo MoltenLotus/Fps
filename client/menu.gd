@@ -3,8 +3,9 @@ extends Control
 ## Menu costruiti da codice. Ogni schermata mette il fuoco sul primo elemento, così
 ## frecce e croce direzionale bastano per arrivare ovunque.
 
-const ACCENT := Color("35d0c0")
-const PANEL := Color(0.055, 0.08, 0.12, 0.94)
+const ACCENT := Color("c9a35e")
+const PANEL := Color(0.05, 0.055, 0.065, 0.95)
+const DIFFICULTIES := ["facile", "normale", "difficile"]
 
 var app: App
 var screen := ""
@@ -36,8 +37,8 @@ func close() -> void:
 # --- Schermate ---
 
 func show_main() -> void:
-	var box := _open("main", "PROGETTO FPS", "Arena di prova: movimento e rete")
-	_button(box, "Gioca da solo", func() -> void: app.play_solo())
+	var box := _open("main", "PROGETTO FPS", "Tutti contro tutti, da soli o in rete")
+	_button(box, "Gioca da solo", show_solo)
 	_button(box, "Ospita", show_host)
 	_button(box, "Entra", show_join)
 	_button(box, "Impostazioni", show_settings.bind(show_main))
@@ -45,18 +46,39 @@ func show_main() -> void:
 	_focus_first(box)
 
 
+func show_solo() -> void:
+	var box := _open("solo", "GIOCA DA SOLO", "Scegli gli avversari controllati dal computer")
+	_back = _leave_bots
+	_bot_choices(box)
+	_button(box, "Avvia partita", func() -> void: app.play_solo(app.settings.bots, app.settings.bot_difficulty)).grab_focus()
+	_button(box, "Indietro", _back)
+
+
+## Numero e difficoltà dei bot. Senza bot la difficoltà resta scelta, ma non conta.
+func _bot_choices(box: Container) -> void:
+	_choice(box, "Bot", range(GameConfig.MAX_PLAYERS).map(func(n: int) -> String: return str(n) if n else "nessuno"),
+			app.settings.bots, func(i: int) -> void: app.settings.bots = i)
+	_choice(box, "Difficoltà", DIFFICULTIES, app.settings.bot_difficulty,
+			func(i: int) -> void: app.settings.bot_difficulty = i as BotBrain.Difficulty)
+
+
+func _leave_bots() -> void:
+	app.settings.save_file()
+	show_main()
+
+
 func show_host() -> void:
-	var box := _open("host", "OSPITA", "Fino a %d giocatori, te compreso" % GameConfig.MAX_PLAYERS)
-	_back = show_main
+	var box := _open("host", "OSPITA", "Fino a %d giocatori, te compreso. I bot lasciano il posto a chi entra." % GameConfig.MAX_PLAYERS)
+	_back = _leave_bots
 	var info := local_addresses()
-	_text(box, "Indirizzi di questo PC da dare agli amici:")
-	var list := _text(box, "\n".join(info) if info.size() else "Nessuna rete trovata", ACCENT, 26)
+	_text(box, "Indirizzi da dare agli amici (porta UDP %d):" % GameConfig.PORT, Color(1, 1, 1, 0.9), 18)
+	var list := _text(box, "   ".join(info) if info.size() else "Nessuna rete trovata", ACCENT, 24)
 	list.name = "Addresses"
-	_text(box, "Porta UDP: %d" % GameConfig.PORT)
-	_text(box, "Nella stessa casa basta l'indirizzo qui sopra. Da case diverse può servire aprire la porta sul router, e con alcuni operatori non basta. Se Windows chiede il permesso per la rete, accetta.", Color(1, 1, 1, 0.65), 16)
-	_button(box, "Avvia partita", func() -> void: app.host_game())
-	_button(box, "Indietro", show_main)
-	_focus_first(box)
+	_text(box, "Nella stessa casa basta l'indirizzo qui sopra. Da case diverse può servire aprire la porta sul router, e con alcuni operatori non basta. Se Windows chiede il permesso di rete, accetta.", Color(1, 1, 1, 0.6), 15)
+	_bot_choices(box)
+	_button(box, "Avvia partita", func() -> void:
+		app.host_game(GameConfig.PORT, app.settings.bots, app.settings.bot_difficulty)).grab_focus()
+	_button(box, "Indietro", _back)
 
 
 func show_join() -> void:
@@ -116,14 +138,24 @@ func show_settings(back: Callable) -> void:
 	_back = func() -> void:
 		app.settings.save_file()
 		back.call()
-	_slider(box, "Sensibilità mouse", app.settings.mouse_sens, func(v: float) -> void: app.settings.mouse_sens = v)
-	_slider(box, "Sensibilità pad", app.settings.pad_sens, func(v: float) -> void: app.settings.pad_sens = v)
+	var sens := [GameConfig.SENS_MIN, GameConfig.SENS_MAX, 0.1]
+	_slider(box, "Sensibilità mouse: %.1f", sens, app.settings.mouse_sens, func(v: float) -> void: app.settings.mouse_sens = v)
+	_slider(box, "Sensibilità pad: %.1f", sens, app.settings.pad_sens, func(v: float) -> void: app.settings.pad_sens = v)
+	_slider(box, "Volume: %.0f%%", [0, 100, 5], app.settings.volume * 100.0, func(v: float) -> void:
+		app.settings.volume = v / 100.0
+		app.settings.apply_volume())
+	var assist := _button(box, _assist_label(), func() -> void: app.settings.aim_assist = not app.settings.aim_assist)
+	assist.pressed.connect(func() -> void: assist.text = _assist_label())
 	var fps := _button(box, _fps_label(), func() -> void: app.settings.show_fps = not app.settings.show_fps)
 	fps.pressed.connect(func() -> void: fps.text = _fps_label())
 	var bob := _button(box, _bob_label(), func() -> void: app.settings.sprint_bob = not app.settings.sprint_bob)
 	bob.pressed.connect(func() -> void: bob.text = _bob_label())
 	_button(box, "Indietro", _back)
 	_focus_first(box)
+
+
+func _assist_label() -> String:
+	return "Aiuto alla mira (pad): %s" % ("acceso" if app.settings.aim_assist else "spento")
 
 
 func _fps_label() -> String:
@@ -135,7 +167,7 @@ func _bob_label() -> String:
 
 
 func show_pause() -> void:
-	var subtitle := "La partita in rete continua" if app.session.online else "Allenamento da solo"
+	var subtitle := "La partita in rete continua: puoi essere colpito" if app.session.online else "La partita è ferma"
 	var box := _open("pause", "PAUSA", subtitle)
 	_back = func() -> void: app.resume()
 	if app.session.online and app.session.server != null:
@@ -196,17 +228,17 @@ func _open(name_: String, title: String, subtitle: String) -> VBoxContainer:
 	_root.add_child(side)
 	var panel := PanelContainer.new()
 	panel.size_flags_vertical = SIZE_SHRINK_CENTER
-	panel.custom_minimum_size.x = 480
+	panel.custom_minimum_size.x = 500
 	side.add_child(panel)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
+	box.add_theme_constant_override("separation", 10)
 	panel.add_child(box)
-	_text(box, title, Color.WHITE, 44)
+	_text(box, title, Color(0.96, 0.96, 0.95), 38)
 	if subtitle != "":
 		_text(box, subtitle, Color(1, 1, 1, 0.65), 18)
 	var bar := ColorRect.new()
 	bar.color = ACCENT
-	bar.custom_minimum_size = Vector2(72, 4)
+	bar.custom_minimum_size = Vector2(56, 3)
 	bar.size_flags_horizontal = SIZE_SHRINK_BEGIN
 	box.add_child(bar)
 	var gap := Control.new()
@@ -218,9 +250,9 @@ func _open(name_: String, title: String, subtitle: String) -> VBoxContainer:
 func _backdrop(over_game: bool) -> GradientTexture2D:
 	var g := Gradient.new()
 	if over_game:
-		g.colors = PackedColorArray([Color(0.02, 0.04, 0.07, 0.85), Color(0.02, 0.04, 0.07, 0.25)])
+		g.colors = PackedColorArray([Color(0.02, 0.025, 0.03, 0.88), Color(0.02, 0.025, 0.03, 0.3)])
 	else:
-		g.colors = PackedColorArray([Color("0e1623"), Color("1d3a4e")])
+		g.colors = PackedColorArray([Color("0f1114"), Color("2b3036")])
 	var t := GradientTexture2D.new()
 	t.gradient = g
 	t.fill_to = Vector2(1, 0 if over_game else 1)
@@ -231,7 +263,7 @@ func _text(box: Container, text: String, color := Color(1, 1, 1, 0.9), size_ := 
 	var l := Label.new()
 	l.text = text
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size.x = 424
+	l.custom_minimum_size.x = 444
 	l.add_theme_font_size_override("font_size", size_)
 	l.add_theme_color_override("font_color", color)
 	box.add_child(l)
@@ -241,12 +273,82 @@ func _text(box: Container, text: String, color := Color(1, 1, 1, 0.9), size_ := 
 func _button(box: Container, text: String, action: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.custom_minimum_size.y = 50
 	b.pressed.connect(action)
+	return _add_button(box, b)
+
+
+func _add_button(box: Container, b: Button) -> Button:
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.custom_minimum_size.y = 46
 	b.gui_input.connect(_on_button_input.bind(b))
 	box.add_child(b)
 	return b
+
+
+func _choice(box: Container, label: String, values: Array, index: int, changed: Callable) -> void:
+	_add_button(box, Choice.new(label, values, index, changed))
+
+
+## Voce con più valori: sinistra e destra la cambiano, conferma passa al successivo.
+class Choice:
+	extends Button
+	const SIDE := 44.0 ## Larghezza delle due frecce, a destra.
+	const VALUE := 124.0
+
+	var label := ""
+	var values := []
+	var index := 0
+	var _changed: Callable
+	var _side := 0 ## Levetta spinta di lato: vale una volta per spinta.
+
+	func _init(label_: String, values_: Array, index_: int, changed: Callable) -> void:
+		label = label_
+		values = values_
+		index = index_
+		_changed = changed
+		text = "%s: %s" % [label, values[index]]
+		for c: String in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color"]:
+			add_theme_color_override(c, Color.TRANSPARENT) # Il testo si disegna sotto, su due colonne.
+		pressed.connect(func() -> void: pick(posmod(index + 1, values.size())))
+
+	func pick(to: int) -> void:
+		to = clampi(to, 0, values.size() - 1)
+		if to == index:
+			return
+		index = to
+		text = "%s: %s" % [label, values[index]]
+		_changed.call(index)
+		queue_redraw()
+
+	func _gui_input(event: InputEvent) -> void:
+		var step := int(event.is_action_pressed("ui_right", true)) - int(event.is_action_pressed("ui_left", true))
+		if event is InputEventJoypadMotion:
+			if event.axis != JOY_AXIS_LEFT_X:
+				return
+			step = step if step != _side else 0
+			if absf(event.axis_value) < 0.4:
+				_side = 0
+			elif step != 0:
+				_side = step
+		if step != 0:
+			accept_event()
+			pick(index + step)
+		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.position.x > size.x - SIDE * 2 - VALUE:
+			accept_event() # Sulle frecce il mouse sceglie il verso.
+			grab_focus()
+			if event.pressed:
+				pick(index + (1 if event.position.x > size.x - SIDE - VALUE * 0.5 else -1))
+
+	func _draw() -> void:
+		var font := get_theme_default_font()
+		var y := size.y * 0.5 + 8
+		draw_string(font, Vector2(16, y), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1, 1, 1, 0.9))
+		draw_string(font, Vector2(size.x - SIDE - VALUE, y), str(values[index]), HORIZONTAL_ALIGNMENT_CENTER, VALUE, 22, ACCENT)
+		for side: int in [-1, 1]:
+			var at := Vector2(size.x - SIDE * 0.5 - (SIDE + VALUE if side < 0 else 0.0), size.y * 0.5)
+			var usable := index > 0 if side < 0 else index < values.size() - 1
+			var tip := Vector2(5.0 * side, 0)
+			draw_polyline([at + Vector2(-tip.x, -8), at + tip, at + Vector2(-tip.x, 8)], Color(1, 1, 1, 0.85 if usable else 0.2), 2.0, true)
 
 
 ## Il mouse sceglie una voce solo muovendosi: fermo sotto un menu appena aperto non conta,
@@ -257,24 +359,30 @@ func _on_button_input(event: InputEvent, b: Button) -> void:
 		b.grab_focus()
 
 
-func _slider(box: Container, text: String, value: float, changed: Callable) -> void:
-	var label := _text(box, "%s: %.1f" % [text, value])
+## `limits`: minimo, massimo e passo.
+func _slider(box: Container, text: String, limits: Array, value: float, changed: Callable) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	box.add_child(row)
+	var label := _text(row, (text % value).replace(".", ","))
+	label.custom_minimum_size.x = 232
 	var s := HSlider.new()
-	s.min_value = GameConfig.SENS_MIN
-	s.max_value = GameConfig.SENS_MAX
-	s.step = 0.1
+	s.min_value = limits[0]
+	s.max_value = limits[1]
+	s.step = limits[2]
 	s.value = value
-	s.custom_minimum_size.y = 34
+	s.custom_minimum_size.y = 40
+	s.size_flags_horizontal = SIZE_EXPAND_FILL
 	s.value_changed.connect(func(v: float) -> void:
-		label.text = "%s: %.1f" % [text, v]
+		label.text = (text % v).replace(".", ",")
 		changed.call(v))
 	s.focus_entered.connect(func() -> void: label.add_theme_color_override("font_color", ACCENT))
 	s.focus_exited.connect(func() -> void: label.add_theme_color_override("font_color", Color(1, 1, 1, 0.9)))
-	box.add_child(s)
+	row.add_child(s)
 
 
 func _focus_first(box: Container) -> void:
-	for c in box.get_children():
+	for c: Control in box.find_children("*", "Control", true, false):
 		if c is Button or c is Slider:
 			c.grab_focus()
 			return
@@ -283,16 +391,16 @@ func _focus_first(box: Container) -> void:
 static func _make_theme() -> Theme:
 	var t := Theme.new()
 	t.default_font_size = 22
-	var panel := _style(PANEL, 28, 10)
+	var panel := _style(PANEL, 28, 3)
 	t.set_stylebox("panel", "PanelContainer", panel)
-	t.set_stylebox("normal", "Button", _style(Color(1, 1, 1, 0.06), 16, 6))
-	t.set_stylebox("hover", "Button", _style(Color(1, 1, 1, 0.12), 16, 6))
-	t.set_stylebox("pressed", "Button", _style(ACCENT.darkened(0.3), 16, 6))
-	var focus := _style(Color(ACCENT, 0.22), 16, 6)
-	focus.border_width_left = 5
+	t.set_stylebox("normal", "Button", _style(Color(1, 1, 1, 0.05), 16, 2))
+	t.set_stylebox("hover", "Button", _style(Color(1, 1, 1, 0.1), 16, 2))
+	t.set_stylebox("pressed", "Button", _style(ACCENT.darkened(0.45), 16, 2))
+	var focus := _style(Color(ACCENT, 0.16), 16, 0)
+	focus.border_width_left = 3
 	focus.border_color = ACCENT
 	t.set_stylebox("focus", "Button", focus)
-	var edit := _style(Color(0, 0, 0, 0.45), 14, 6)
+	var edit := _style(Color(0, 0, 0, 0.45), 14, 2)
 	edit.set_border_width_all(1)
 	edit.border_color = Color(1, 1, 1, 0.25)
 	t.set_stylebox("normal", "LineEdit", edit)
@@ -300,11 +408,11 @@ static func _make_theme() -> Theme:
 	edit_focus.set_border_width_all(2)
 	edit_focus.border_color = ACCENT
 	t.set_stylebox("focus", "LineEdit", edit_focus)
-	var track := _style(Color(1, 1, 1, 0.18), 0, 4)
-	track.content_margin_top = 4
-	track.content_margin_bottom = 4
+	var track := _style(Color(1, 1, 1, 0.18), 0, 0)
+	track.content_margin_top = 2
+	track.content_margin_bottom = 2
 	t.set_stylebox("slider", "HSlider", track)
-	var fill := _style(ACCENT, 0, 4)
+	var fill := _style(ACCENT, 0, 0)
 	t.set_stylebox("grabber_area", "HSlider", fill)
 	t.set_stylebox("grabber_area_highlight", "HSlider", fill)
 	return t

@@ -4,11 +4,24 @@ extends Node
 ## perdita del fuoco e scollegamento del pad azzerano tutto con certezza.
 
 const KEYS := {KEY_W: "up", KEY_S: "down", KEY_A: "left", KEY_D: "right",
-		KEY_SHIFT: "sprint", KEY_SPACE: "jump", KEY_CTRL: "crouch"}
-const PAD_BUTTONS := {JOY_BUTTON_A: "jump", JOY_BUTTON_B: "crouch"}
+		KEY_SHIFT: "sprint", KEY_SPACE: "jump", KEY_CTRL: "crouch", KEY_R: "reload", KEY_TAB: "scores"}
+const MOUSE_BUTTONS := {MOUSE_BUTTON_LEFT: "fire", MOUSE_BUTTON_RIGHT: "aim"}
+const PAD_BUTTONS := {JOY_BUTTON_A: "jump", JOY_BUTTON_B: "crouch", JOY_BUTTON_X: "reload",
+		JOY_BUTTON_BACK: "scores", JOY_BUTTON_TOUCHPAD: "scores"}
+const TRIGGERS := {JOY_AXIS_TRIGGER_RIGHT: "fire", JOY_AXIS_TRIGGER_LEFT: "aim"}
+const BITS := {"jump": PlayerCmd.JUMP, "crouch": PlayerCmd.CROUCH, "fire": PlayerCmd.FIRE,
+		"aim": PlayerCmd.AIM, "reload": PlayerCmd.RELOAD}
+## Una pressione fatta in un menu non vale in gioco, nemmeno se il tasto resta giù.
+const GAME_ONLY := ["fire", "aim", "reload", "scores"]
 
 var settings: Settings
-var enabled := false ## Falso in menu e pausa: comandi neutri.
+var client: GameClient ## Partita in corso: serve per arma, zoom e aiuto alla mira.
+## Falso in menu e pausa: comandi neutri. Spegnendolo si rilasciano sparo, mira e simili.
+var enabled := false:
+	set(on):
+		enabled = on
+		if not on:
+			_drop_game_only()
 var yaw := 0.0
 var pitch := 0.0
 
@@ -16,7 +29,11 @@ var _keys := {} ## azione -> true
 var _tapped := 0 ## Pulsanti premuti e rilasciati tra due passi: non vanno persi.
 var _last := 0 ## Pulsanti dell'ultimo comando.
 var _repressed := 0 ## Pulsanti rilasciati e ripremuti tra due passi: prima il rilascio, poi la pressione.
-var _pads := {} ## dispositivo -> {axes, buttons}
+var _pads := {} ## dispositivo -> {axes, buttons, triggers}
+var _wanted := 0 ## Arma richiesta per il prossimo comando: indice + 1.
+var _assist := AimAssist.new()
+var _on_pad := false ## Il pad è l'ultimo dispositivo usato: solo allora c'è l'aiuto alla mira.
+var _hands_off := INF ## Secondi dall'ultimo uso di mouse o tastiera.
 var _pad_sprint := false ## Acceso da L3, dura finché si avanza.
 
 
@@ -32,10 +49,25 @@ func _notification(what: int) -> void:
 
 func release_all() -> void:
 	_keys.clear()
-	_pads.clear()
+	for device: int in _pads: # I grilletti restano noti: ancora tirati non valgono come nuova pressione.
+		_pads[device].axes.clear()
+		_pads[device].buttons.clear()
 	_tapped = 0
 	_repressed = 0
+	_wanted = 0
 	_pad_sprint = false
+
+
+func _drop_game_only() -> void:
+	_wanted = 0
+	for held: Dictionary in _held_sets():
+		for action: String in GAME_ONLY:
+			held.erase(action)
+
+
+## Classifica richiesta (si tiene premuto).
+func wants_scores() -> bool:
+	return enabled and _held_sets().any(func(h: Dictionary) -> bool: return h.has("scores"))
 
 
 ## Riattiva i comandi ignorando i tasti usati per confermare nel menu.
@@ -43,6 +75,7 @@ func resume() -> void:
 	enabled = true
 	_tapped = 0
 	_repressed = 0
+	_wanted = 0
 	_keys.erase("jump")
 	for device: int in _pads:
 		_pads[device].buttons.clear()
@@ -58,38 +91,98 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		if event.echo:
 			return
-		var action: String = KEYS.get(event.physical_keycode if event.physical_keycode else event.keycode, "")
+		_note_hands()
+		var code: Key = event.physical_keycode if event.physical_keycode else event.keycode
+		if event.pressed and code >= KEY_1 and code < KEY_1 + weapon_count():
+			_want_weapon(code - KEY_1)
+		var action: String = KEYS.get(code, "")
 		if action == "" or (action in ["sprint", "crouch"] and event.location == KEY_LOCATION_RIGHT):
 			return
 		_set_action(action, event.pressed)
 		_check_pad_sprint()
+	elif event is InputEventMouseButton:
+		_note_hands()
+		if MOUSE_BUTTONS.has(event.button_index):
+			_set_action(MOUSE_BUTTONS[event.button_index], event.pressed)
+		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_UP]:
+			_next_weapon(1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1)
 	elif event is InputEventJoypadButton:
+		_note_pad()
 		var pad := _pad(event.device)
 		if event.button_index == JOY_BUTTON_LEFT_STICK:
 			# L3 accende soltanto: ripremerlo, anche a raffica, non spegne mai lo sprint.
 			if event.pressed and enabled and _advancing(_direction()):
 				_pad_sprint = true
-		elif PAD_BUTTONS.has(event.button_index):
-			var action: String = PAD_BUTTONS[event.button_index]
+		elif event.button_index == JOY_BUTTON_Y:
 			if event.pressed:
-				_note_press(_bit(action))
-				pad.buttons[action] = true
-			else:
-				pad.buttons.erase(action)
+				_next_weapon(1)
+		elif PAD_BUTTONS.has(event.button_index):
+			_set_action(PAD_BUTTONS[event.button_index], event.pressed, pad.buttons)
 	elif event is InputEventJoypadMotion:
-		_pad(event.device).axes[event.axis] = event.axis_value
+		var pad := _pad(event.device)
+		if absf(event.axis_value) > GameConfig.STICK_DEADZONE:
+			_note_pad()
+		if TRIGGERS.has(event.axis):
+			_on_trigger(pad, event.axis, event.axis_value)
+			return
+		pad.axes[event.axis] = event.axis_value
 		_check_pad_sprint()
 	elif event is InputEventMouseMotion and enabled:
-		var k := deg_to_rad(GameConfig.MOUSE_DEG_PER_PIXEL * settings.mouse_sens)
+		if event.screen_relative != Vector2.ZERO:
+			_note_hands()
+		var k := deg_to_rad(GameConfig.MOUSE_DEG_PER_PIXEL * settings.mouse_sens) / zoom()
 		_turn(-event.screen_relative.x * k, -event.screen_relative.y * k)
 
 
-func _set_action(action: String, pressed: bool) -> void:
-	if pressed:
+func _set_action(action: String, pressed: bool, held := _keys) -> void:
+	if not pressed:
+		held.erase(action)
+	elif enabled or not action in GAME_ONLY:
 		_note_press(_bit(action))
-		_keys[action] = true
-	else:
-		_keys.erase(action)
+		held[action] = true
+
+
+## Soglie diverse per premere e rilasciare. Un grilletto già tirato in un menu va prima rilasciato.
+func _on_trigger(pad: Dictionary, axis: JoyAxis, value: float) -> void:
+	var was: bool = pad.triggers.get(axis, false)
+	var on := value >= GameConfig.TRIGGER_OFF if was else value > GameConfig.TRIGGER_ON
+	pad.triggers[axis] = on
+	if on != was:
+		_set_action(TRIGGERS[axis], on, pad.buttons)
+
+
+func weapon_count() -> int:
+	return client.cfg.weapons.size() if client != null else 0
+
+
+## Più richieste prima del prossimo comando: vale l'ultima.
+func _want_weapon(index: int) -> void:
+	if enabled:
+		_wanted = index + 1
+
+
+func _next_weapon(step: int) -> void:
+	if weapon_count() > 0:
+		var from := _wanted - 1 if _wanted > 0 else client.state.weapon
+		_want_weapon(posmod(from + step, weapon_count()))
+
+
+## Ingrandimento attuale: la sensibilità si divide per questo.
+func zoom() -> float:
+	if client == null or client.state.weapon >= weapon_count():
+		return 1.0
+	return lerpf(1.0, client.cfg.weapons[client.state.weapon].zoom, WeaponSim.aim_amount(client.state, client.cfg))
+
+
+## Mouse e tastiera spengono subito l'aiuto alla mira.
+func _note_hands() -> void:
+	_on_pad = false
+	_hands_off = 0.0
+
+
+func _note_pad() -> void:
+	if _hands_off >= GameConfig.ASSIST_PAD_RETURN and _keys.is_empty():
+		_on_pad = true
 
 
 ## Da chiamare prima di registrare la nuova pressione.
@@ -98,21 +191,25 @@ func _note_press(bit: int) -> void:
 	_tapped |= bit
 
 
+func _held_sets() -> Array:
+	return [_keys] + _pads.values().map(func(p: Dictionary) -> Dictionary: return p.buttons)
+
+
 ## Pulsanti tenuti adesso su un qualunque dispositivo.
 func _held() -> int:
 	var out := 0
-	for held: Dictionary in [_keys] + _pads.values().map(func(p: Dictionary) -> Dictionary: return p.buttons):
+	for held: Dictionary in _held_sets():
 		for action: String in held:
 			out |= _bit(action)
 	return out
 
 
 func _bit(action: String) -> int:
-	return {"jump": PlayerCmd.JUMP, "crouch": PlayerCmd.CROUCH}.get(action, 0)
+	return BITS.get(action, 0)
 
 
 func _pad(device: int) -> Dictionary:
-	return _pads.get_or_add(device, {"axes": {}, "buttons": {}})
+	return _pads.get_or_add(device, {"axes": {}, "buttons": {}, "triggers": {}})
 
 
 func _turn(dyaw: float, dpitch: float) -> void:
@@ -135,12 +232,22 @@ func stick(axis_x: JoyAxis, axis_y: JoyAxis) -> Vector2:
 	return best / n * minf((n - GameConfig.STICK_DEADZONE) / (1.0 - GameConfig.STICK_DEADZONE), 1.0)
 
 
-## Rotazione con la levetta destra: una volta per fotogramma.
+## Rotazione con la levetta destra: una volta per fotogramma. L'aiuto alla mira cambia solo lo
+## sguardo locale, prima che diventi un comando.
 func _process(delta: float) -> void:
+	_hands_off += delta
 	if not enabled:
+		_assist.reset()
 		return
 	var v := stick(JOY_AXIS_RIGHT_X, JOY_AXIS_RIGHT_Y)
-	var k := deg_to_rad(GameConfig.PAD_DEG_PER_SECOND * settings.pad_sens) * delta * v.length()
+	var k := deg_to_rad(GameConfig.PAD_DEG_PER_SECOND * settings.pad_sens) * delta * v.length() / zoom()
+	if _on_pad and settings.aim_assist and client != null:
+		_assist.update(client, yaw, pitch, Engine.get_physics_interpolation_fraction(), delta)
+		k *= _assist.slow
+		if v != Vector2.ZERO or stick(JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y) != Vector2.ZERO:
+			_turn(_assist.follow.x, _assist.follow.y)
+	else:
+		_assist.reset()
 	_turn(-v.x * k, -v.y * k * 0.7)
 
 
@@ -172,6 +279,7 @@ func sample() -> PlayerCmd:
 		_tapped = 0
 		_repressed = 0
 		_last = 0
+		_wanted = 0
 		_pad_sprint = false
 		return PlayerCmd.make(Vector2.ZERO, yaw, pitch, 0)
 	var move := _direction()
@@ -181,4 +289,6 @@ func sample() -> PlayerCmd:
 	_last = buttons
 	if _keys.has("sprint") or _pad_sprint:
 		buttons |= PlayerCmd.SPRINT
-	return PlayerCmd.make(move, yaw, pitch, buttons)
+	var weapon := _wanted
+	_wanted = 0
+	return PlayerCmd.make(move, yaw, pitch, buttons, weapon)
