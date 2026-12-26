@@ -1,6 +1,7 @@
 extends SceneTree
 ## Schermate per il controllo visivo:
-##   xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 -s tests/shots.gd -- /tmp/shots
+##   xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 -s tests/shots.gd -- /tmp/shots
+## Dopo la cartella, "hud" fa solo l'HUD e "menu" solo menu e schermata Controller.
 
 var app: App
 var dir := "/tmp/shots"
@@ -57,6 +58,21 @@ func _run() -> void:
 	await _shot("entra_errore")
 	app.menu.show_settings(app.menu.show_main)
 	await _shot("impostazioni")
+	await _controller("")
+	if args.size() > 1 and args[1] == "menu":
+		root.size = Vector2i(1920, 1080)
+		app.menu.show_main()
+		await _shot("menu_1080p")
+		await _controller("_1080p")
+		app.play_solo()
+		while app.view == null:
+			await physics_frame
+		root.size = Vector2i(1280, 720)
+		app.pause()
+		await _controller("_pausa")
+		app.stop_game()
+		quit()
+		return
 	app.play_solo()
 	while app.view == null:
 		await physics_frame
@@ -87,6 +103,19 @@ func _run() -> void:
 	app.stop_game()
 	await _huds()
 	quit()
+
+
+## Schermata "Controller": senza pad, poi con le levette dentro e fuori dalla zona morta.
+func _controller(suffix: String) -> void:
+	Input.joy_connection_changed.emit(0, false)
+	app.menu.show_controller(app.menu.show_main)
+	await _shot("controller_senza_pad" + suffix)
+	for pair: Array in [[JOY_AXIS_LEFT_X, 0.06], [JOY_AXIS_LEFT_Y, -0.07], [JOY_AXIS_RIGHT_X, 0.62], [JOY_AXIS_RIGHT_Y, -0.4]]:
+		var e := InputEventJoypadMotion.new()
+		e.axis = pair[0]
+		e.axis_value = pair[1]
+		Input.parse_input_event(e)
+	await _shot("controller" + suffix)
 
 
 func _huds() -> void:

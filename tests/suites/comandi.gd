@@ -171,13 +171,153 @@ func test_levette() -> void:
 	r.axis(JOY_AXIS_RIGHT_X, 1.0)
 	yaw = pi.yaw
 	pi._process(0.1)
-	near(rad_to_deg(angle_difference(pi.yaw, yaw)), 90.0 * 0.1 * r.app.settings.pad_sens, 0.1, "levetta destra: a destra")
+	near(rad_to_deg(angle_difference(pi.yaw, yaw)), 90.0 * 0.1 * r.app.settings.pad_sens_x, 0.1, "levetta destra: a destra")
 	r.axis(JOY_AXIS_RIGHT_X, 0.0)
 	r.axis(JOY_AXIS_RIGHT_Y, -1.0)
 	for i in 200:
 		pi._process(0.05)
 	near(rad_to_deg(pi.pitch), 89.0, 0.01, "limite verticale")
 	r.axis(JOY_AXIS_RIGHT_Y, 0.0)
+	await r.close()
+
+
+## R29: la zona morta di ciascuna levetta, circolare e in ogni uso.
+func test_zone_morte() -> void:
+	var r := AppRig.new(tree)
+	r.app.settings.reset_controller()
+	await r.solo()
+	r.app.set_physics_process(false)
+	var pi := r.app.player_input
+	pi.set_process(false)
+	for z: float in [0.02, 0.15, 0.37, 0.5]:
+		for side: Array in [["deadzone_left", JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y], ["deadzone_right", JOY_AXIS_RIGHT_X, JOY_AXIS_RIGHT_Y]]:
+			r.app.settings.reset_controller()
+			r.app.settings.set(side[0], z)
+			for angle: float in [0.0, 0.7, 2.5, -1.9]:
+				for tilt: float in [z - 0.005, z + 0.005, 0.7, 1.0]:
+					var raw := Vector2.from_angle(angle) * tilt
+					r.axis(side[1], raw.x)
+					r.axis(side[2], raw.y)
+					var want := Vector2.from_angle(angle) * clampf((tilt - z) / (1.0 - z), 0.0, 1.0)
+					check(pi.stick(side[1], side[2]).distance_to(want) < 1e-5, "%s %.2f, inclinazione %.3f" % [side[0], z, tilt])
+			check(pi.stick(JOY_AXIS_RIGHT_X, JOY_AXIS_RIGHT_Y) == Vector2.ZERO or side[1] == JOY_AXIS_RIGHT_X, "l'altra levetta non cambia")
+			r.axis(side[1], 0.0)
+			r.axis(side[2], 0.0)
+	# Nel gioco: movimento, sguardo e sprint usano la propria.
+	r.app.settings.deadzone_left = 0.4
+	r.app.settings.deadzone_right = 0.05
+	r.axis(JOY_AXIS_LEFT_Y, -0.38)
+	r.axis(JOY_AXIS_RIGHT_X, 0.1)
+	var yaw := pi.yaw
+	pi._process(0.1)
+	check(pi.sample().move_y == 0 and pi.yaw != yaw, "sinistra dentro, destra fuori")
+	r.button(JOY_BUTTON_LEFT_STICK, true)
+	check(pi.sample().buttons & PlayerCmd.SPRINT == 0, "dentro la zona morta niente sprint")
+	r.axis(JOY_AXIS_LEFT_Y, -0.7)
+	near(pi.sample().move_y, 0.5 * 127.0, 1.0, "movimento lineare oltre la zona morta")
+	r.app.settings.reset_controller()
+	r.axis(JOY_AXIS_LEFT_Y, 0.0)
+	r.axis(JOY_AXIS_RIGHT_X, 0.0)
+	await r.close()
+
+
+## R29: tabella delle curve; valgono 0 e 1 agli estremi e non calano mai.
+func test_curve() -> void:
+	var table := {Settings.Response.STANDARD: [0.063, 0.250, 0.563], Settings.Response.LINEAR: [0.250, 0.500, 0.750], Settings.Response.DYNAMIC: [0.325, 0.500, 0.675]}
+	for curve: Settings.Response in table:
+		for i in 3:
+			near(Settings.response(curve, 0.25 * (i + 1)), table[curve][i], 0.001, "curva %d" % curve)
+		near(Settings.response(curve, 0.0), 0.0, 1e-9, "curva %d in 0" % curve)
+		near(Settings.response(curve, 1.0), 1.0, 1e-9, "curva %d in 1" % curve)
+		var was := 0.0
+		for i in 1001:
+			var now := Settings.response(curve, i / 1000.0)
+			if not check(now >= was, "curva %d: cala a %.3f" % [curve, i / 1000.0]):
+				break
+			was = now
+	# Nel gioco: velocità di rotazione per curva, sensibilità, mira e fotogrammi al secondo.
+	var r := AppRig.new(tree)
+	r.app.settings.reset_controller()
+	await r.solo()
+	r.app.set_physics_process(false)
+	var pi := r.app.player_input
+	pi.set_process(false)
+	var s := r.app.settings
+	var turned := func(raw: Vector2, fps: int) -> Vector2:
+		pi.yaw = 0.0
+		pi.pitch = 0.0
+		r.axis(JOY_AXIS_RIGHT_X, raw.x)
+		r.axis(JOY_AXIS_RIGHT_Y, raw.y)
+		for i in fps / 6:
+			pi._process(1.0 / fps)
+		r.axis(JOY_AXIS_RIGHT_X, 0.0)
+		r.axis(JOY_AXIS_RIGHT_Y, 0.0)
+		return Vector2(-rad_to_deg(pi.yaw), -rad_to_deg(pi.pitch)) * 6.0
+	near(turned.call(Vector2(1, 0), 60).x, 180.0, 0.1, "predefiniti: 180° al secondo di lato")
+	near(turned.call(Vector2(0, 1), 60).y, 126.0, 0.1, "e 126° in verticale")
+	for curve: Settings.Response in table:
+		s.pad_curve = curve
+		s.pad_sens_x = 1.3
+		s.pad_sens_y = 0.6
+		for fps: int in [30, 60, 144]:
+			for x: float in [0.25, 0.75, 1.0]:
+				var raw := Vector2.from_angle(0.6) * (0.15 + 0.85 * x)
+				var want := Vector2.from_angle(0.6) * Settings.response(curve, x) * 90.0 * Vector2(1.3, 0.6 * 0.7)
+				var got: Vector2 = turned.call(raw, fps)
+				check(got.distance_to(want) < want.length() * 0.01, "curva %d, %d fps, corsa %.2f: %s invece di %s" % [curve, fps, x, got, want])
+	s.reset_controller()
+	var w := r.app.session.client.cfg.weapons[2]
+	r.state().weapon = 2
+	r.state().aim = w.aim_ticks
+	s.pad_sens_aim = 0.5
+	near(turned.call(Vector2(1, 0), 60).x, 180.0 / w.zoom * 0.5, 0.05, "sensibilità in mira, oltre allo zoom")
+	r.state().aim = 0
+	near(turned.call(Vector2(1, 0), 60).x, 180.0, 0.1, "senza mira non conta")
+	s.reset_controller()
+	await r.close()
+
+
+## Con i valori predefiniti e la mira assistita spenta i comandi sono quelli di sempre: la
+## formula della versione precedente, bit per bit.
+func test_predefiniti_come_prima() -> void:
+	var r := AppRig.new(tree)
+	r.app.settings.reset_controller()
+	r.app.settings.aim_assist = AimAssist.Level.OFF
+	await r.solo()
+	r.app.set_physics_process(false)
+	var pi := r.app.player_input
+	pi.set_process(false)
+	pi.yaw = 0.3
+	pi.pitch = -0.1
+	var yaw := pi.yaw
+	var pitch := pi.pitch
+	var old_stick := func(x: float, y: float) -> Vector2:
+		var v := Vector2(x, y)
+		var n := v.length()
+		return Vector2.ZERO if n <= 0.15 else v / n * minf((n - 0.15) / (1.0 - 0.15), 1.0)
+	for sens: float in [2.0, 0.4, 7.7]:
+		r.app.settings.pad_sens_x = sens
+		r.app.settings.pad_sens_y = sens
+		for i in 400:
+			var axes := [0.9 * sin(i * 0.11), 0.8 * cos(i * 0.07), 1.0 * sin(i * 0.05), 0.7 * cos(i * 0.13)]
+			for k in 4:
+				r.axis([JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y, JOY_AXIS_RIGHT_X, JOY_AXIS_RIGHT_Y][k], axes[k])
+			r.state().weapon = i / 50 % 3
+			r.state().aim = i % 12
+			var delta: float = [1.0 / 60.0, 1.0 / 144.0, 1.0 / 30.0][i % 3]
+			pi._process(delta)
+			var v: Vector2 = old_stick.call(axes[2], axes[3])
+			var turn := deg_to_rad(90.0 * sens) * delta * v.length() / pi.zoom()
+			yaw = wrapf(yaw - v.x * turn, -PI, PI)
+			pitch = clampf(pitch - v.y * turn * 0.7, -deg_to_rad(89.0), deg_to_rad(89.0))
+			var move: Vector2 = old_stick.call(axes[0], axes[1])
+			var old := PlayerCmd.make(Vector2(move.x, -move.y), yaw, pitch, 0)
+			var now := pi.sample()
+			if not check([now.yaw, now.pitch, now.move_x, now.move_y, now.buttons] == [old.yaw, old.pitch, old.move_x, old.move_y, 0], "sensibilità %.1f, fotogramma %d: comandi diversi" % [sens, i]):
+				break
+	for a: JoyAxis in [JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y, JOY_AXIS_RIGHT_X, JOY_AXIS_RIGHT_Y]:
+		r.axis(a, 0.0)
+	r.app.settings.reset_controller()
 	await r.close()
 
 
