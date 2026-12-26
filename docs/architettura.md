@@ -70,7 +70,7 @@ tastiera/pad ─ PlayerInput ─ PlayerCmd ─┬─ GameClient (predizione) ─
 - **Combattimento** (`BotFight`): convenienza di ogni arma da `WeaponDef` (danno, cadenza, cono, distanza comoda), quindi una quarta arma funziona da sola; movimento laterale, salti, spinte e scivolate a intervalli irregolari; raffiche con pause.
 - **Mira** (`BotAim`): rotazione con velocità e accelerazione limitate, bersaglio seguito con ritardo, errore che vaga lentamente. Il mirino può essere fuori senza che il bot lo sappia: spara quando crede di essere a segno.
 - **Bravura** (`BotSkill.ROWS`): una riga per difficoltà. `error` è tarato sulle percentuali di R27; va ritoccato se cambiano dispersione, rinculo o movimento, e lo dice la suite `bot`. Coraggio e gusti sulle armi variano da bot a bot.
-- Il menu non chiede ancora i bot.
+- Numero e difficoltà si scelgono in `Menu` (`_bot_choices`), restano in `Settings` e arrivano a `App.play_solo()` e `host_game()`; senza argomenti quelle due funzioni non aggiungono bot.
 - `tests/support/duel.gd` mette in campo partecipanti comandati dalla prova con questo stesso aggancio.
 
 ## Eventi per il client
@@ -91,6 +91,13 @@ Ogni segnale di `GameClient` esce una volta sola.
 - `trace(colpo)` dà per ogni pallino il punto d'arrivo e se è parete, giocatore o nulla: serve a traccianti e impatti.
 - `RemoteView` porta anche `weapon`, `dead`, `protected`, `aiming`, `reloading`, `switching`. Una ricomparsa altrui si riconosce da `teleports` che cambia.
 - Sul server gli eventi si accumulano e partono con l'aggiornamento, in un solo messaggio affidabile per client.
+
+## Comandi, mira e HUD
+- `PlayerInput` traduce ogni dispositivo in azioni con lo stesso percorso: pressioni e rilasci tra due passi non si perdono. Sparo, mira, ricarica e classifica (`GAME_ONLY`) contano solo se premuti con `enabled` vero: chi chiude un menu non spara. Le richieste relative (rotella, Triangolo) partono dall'ultima arma chiesta.
+- `AimAssist` lavora a ogni fotogramma sulle posizioni mostrate e restituisce un fattore per la levetta e una rotazione da sommare allo sguardo; `PlayerInput` li applica prima di creare il comando, solo se il pad è l'ultimo dispositivo usato. Simulazione e rete non lo conoscono.
+- `Hud` legge la partita e disegna i pannelli; `HudAim` (dietro) mirino, reticolo, colpi a segno e archi dei danni; `Scoreboard` (davanti) la classifica. L'apertura del mirino usa il campo visivo della telecamera attiva, quindi segue lo zoom di `GameView`. Il reticolo vale per ogni arma con zoom da 2 in su, il mirino a cerchio per quelle con più pallini.
+- La pausa in solitaria (`App.solo_paused()`) non chiama più `Session.tick()` e disattiva `GameView`: effetti e suoni figli di quel nodo si fermano con lui.
+- Il volume è quello del bus Master (`Settings.apply_volume()`): chi crea suoni non deve applicarlo una seconda volta.
 
 ## Come estendere
 - **Mappe**: un altro elenco di pezzi come `ArenaData.pieces()`, più punti e passaggi in `ArenaRoutes`: i tratti a piedi tra punti alla stessa quota si ricavano dalla geometria, i passaggi speciali si elencano. `bot:passaggi` prova che ognuno riesca.

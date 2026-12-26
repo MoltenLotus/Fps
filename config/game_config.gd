@@ -139,12 +139,25 @@ const BOB_RATE := 2.5 ## Oscillazioni verticali al secondo; laterale e inclinazi
 const BOB_IN_TIME := 0.25
 const BOB_OUT_TIME := 0.2
 const STICK_DEADZONE := 0.15
+const TRIGGER_ON := 0.35 ## Grilletti: soglie diverse, così una tirata vale una pressione sola.
+const TRIGGER_OFF := 0.25
 const MOUSE_DEG_PER_PIXEL := 0.022
 const PAD_DEG_PER_SECOND := 90.0
 const SENS_MIN := 0.1
 const SENS_MAX := 10.0
 const MOUSE_SENS_DEFAULT := 3.0
 const PAD_SENS_DEFAULT := 2.0
+const VOLUME_DEFAULT := 0.8
+const BOTS_DEFAULT := 3
+
+# --- Aiuto alla mira, solo pad ---
+const ASSIST_RANGE := 40.0
+const ASSIST_SLOW_DEG := 3.0 ## Entro questo angolo la levetta destra gira più piano.
+const ASSIST_SLOW := 0.6
+const ASSIST_FOLLOW_DEG := 2.0 ## Entro questo la visuale segue in parte il bersaglio.
+const ASSIST_FOLLOW := 0.4
+const ASSIST_FOLLOW_MAX := 30.0 ## Gradi al secondo.
+const ASSIST_PAD_RETURN := 0.5 ## Secondi senza mouse e tastiera prima che il pad lo riaccenda.
 
 
 ## Porta subito i valori alla precisione con cui viaggiano in rete: così server,

@@ -136,7 +136,10 @@ static func write_all(list: Array[WeaponDef]) -> PackedByteArray:
 	for w in list:
 		b.append_array(w.to_floats().to_byte_array())
 		for key in TEXTS:
-			var t: PackedByteArray = str(w.get(key)).left(TEXT_MAX / 2).to_utf8_buffer().slice(0, TEXT_MAX)
+			var text := str(w.get(key)).left(TEXT_MAX)
+			while text.to_utf8_buffer().size() > TEXT_MAX:
+				text = text.left(-1)
+			var t := text.to_utf8_buffer()
 			b.append(t.size())
 			b.append_array(t)
 	return b

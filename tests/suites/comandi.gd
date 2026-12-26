@@ -240,10 +240,7 @@ func test_menu_blocca_i_comandi() -> void:
 	await r.tap_key(KEY_ESCAPE)
 	check(r.app.paused and r.app.menu.screen == "pause", "Esc apre la pausa")
 	await r.frames(15)
-	near(r.state().horizontal_speed(), 0.0, 0.01, "in pausa il giocatore non riceve comandi")
-	var t := r.app.session.server.tick_count
-	await r.frames(10)
-	check(r.app.session.server.tick_count > t, "la simulazione continua")
+	check(r.app.player_input.sample().move_y == 0, "in pausa i comandi sono neutri")
 	r.button(JOY_BUTTON_START, true)
 	r.button(JOY_BUTTON_START, false)
 	await r.frames(2)
@@ -262,4 +259,231 @@ func test_menu_blocca_i_comandi() -> void:
 		top = maxf(top, r.state().pos.y)
 	check(not r.app.paused, "A su Riprendi riprende")
 	check(top < 0.05, "e non fa saltare")
+	await r.close()
+
+
+## R29: ogni azione di tiro, tenuta e a tocco breve, con mouse, tastiera e pad.
+func test_tiro() -> void:
+	var r := AppRig.new(tree)
+	await r.solo()
+	r.app.set_physics_process(false)
+	var pi := r.app.player_input
+	for case: Array in [
+			["sparo, mouse", PlayerCmd.FIRE, func(on: bool) -> void: r.click(MOUSE_BUTTON_LEFT, on)],
+			["mira, mouse", PlayerCmd.AIM, func(on: bool) -> void: r.click(MOUSE_BUTTON_RIGHT, on)],
+			["ricarica, tastiera", PlayerCmd.RELOAD, func(on: bool) -> void: r.key(KEY_R, on)],
+			["sparo, pad", PlayerCmd.FIRE, func(on: bool) -> void: r.axis(JOY_AXIS_TRIGGER_RIGHT, float(on))],
+			["mira, pad", PlayerCmd.AIM, func(on: bool) -> void: r.axis(JOY_AXIS_TRIGGER_LEFT, float(on))],
+			["ricarica, pad", PlayerCmd.RELOAD, func(on: bool) -> void: r.button(JOY_BUTTON_X, on)]]:
+		var press: Callable = case[2]
+		press.call(true)
+		check(pi.sample().buttons == case[1] and pi.sample().buttons == case[1], "%s: tenuto" % case[0])
+		press.call(false)
+		check(pi.sample().buttons == 0, "%s: rilasciato" % case[0])
+		press.call(true)
+		press.call(false)
+		check(pi.sample().buttons == case[1] and pi.sample().buttons == 0, "%s: un tocco più breve di un passo non si perde" % case[0])
+		press.call(true)
+		pi.sample()
+		press.call(false)
+		press.call(true)
+		check(pi.sample().buttons == 0 and pi.sample().buttons == case[1], "%s: rilascio e nuova pressione" % case[0])
+		press.call(false)
+		pi.sample()
+	for code: Array in [["Tab", func(on: bool) -> void: r.key(KEY_TAB, on)], ["View/Create", func(on: bool) -> void: r.button(JOY_BUTTON_BACK, on)],
+			["touchpad", func(on: bool) -> void: r.button(JOY_BUTTON_TOUCHPAD, on)]]:
+		code[1].call(true)
+		check(pi.wants_scores() and pi.sample().buttons == 0, "%s: classifica" % code[0])
+		code[1].call(false)
+		check(not pi.wants_scores(), "%s: rilasciata" % code[0])
+	await r.close()
+
+
+func test_grilletti() -> void:
+	var r := AppRig.new(tree)
+	await r.solo()
+	r.app.set_physics_process(false)
+	var pi := r.app.player_input
+	for case: Array in [[JOY_AXIS_TRIGGER_RIGHT, PlayerCmd.FIRE], [JOY_AXIS_TRIGGER_LEFT, PlayerCmd.AIM]]:
+		var seen := []
+		for v: float in [0.2, 0.34, 0.36, 0.3, 0.26, 0.36, 0.24, 0.3, 0.36, 0.0]:
+			r.axis(case[0], v)
+			seen.append(int(pi.sample().buttons == case[1]))
+		check(seen == [0, 0, 1, 1, 1, 1, 0, 0, 1, 0], "soglie 0,35 e 0,25: %s" % [seen])
+	# Nel gioco: una tirata tremolante con il fucile a pompa vale un colpo solo.
+	r.app.set_physics_process(true)
+	r.key(KEY_2, true)
+	r.key(KEY_2, false)
+	await r.frames(40)
+	var shots := r.state().shots
+	for v: float in [0.4, 0.3, 0.4, 0.28, 0.5, 0.3, 0.9]:
+		r.axis(JOY_AXIS_TRIGGER_RIGHT, v)
+		await r.frames(12)
+	check(r.state().shots == shots + 1, "un colpo per tirata (%d)" % (r.state().shots - shots))
+	r.axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	await r.close()
+
+
+func test_cambio_arma() -> void:
+	var r := AppRig.new(tree)
+	await r.solo()
+	var tap := func(k: Key) -> void:
+		r.key(k, true)
+		r.key(k, false)
+	for case: Array in [["3", tap.bind(KEY_3), 2], ["1", tap.bind(KEY_1), 0], ["2", tap.bind(KEY_2), 1], ["4 senza quarta arma", tap.bind(KEY_4), 1],
+			["rotella giù", r.wheel.bind(MOUSE_BUTTON_WHEEL_DOWN), 2], ["rotella giù, dall'ultima", r.wheel.bind(MOUSE_BUTTON_WHEEL_DOWN), 0],
+			["rotella su, dalla prima", r.wheel.bind(MOUSE_BUTTON_WHEEL_UP), 2], ["rotella su", r.wheel.bind(MOUSE_BUTTON_WHEEL_UP), 1],
+			["due scatti di rotella", func() -> void:
+				r.wheel(MOUSE_BUTTON_WHEEL_DOWN)
+				r.wheel(MOUSE_BUTTON_WHEEL_DOWN), 0],
+			["3 poi 2: vale l'ultima", func() -> void:
+				tap.call(KEY_3)
+				tap.call(KEY_2), 1]]:
+		case[1].call()
+		await r.frames(2)
+		check(r.state().weapon == case[2], "%s: arma %d" % [case[0], r.state().weapon])
+	for want: int in [2, 0, 1]:
+		await r.tap(JOY_BUTTON_Y)
+		await r.frames(2)
+		check(r.state().weapon == want, "Y/Triangolo: arma %d" % r.state().weapon)
+	check(r.app.player_input.sample().weapon == 0, "la richiesta dura un passo")
+	await r.close()
+
+
+## In mira mouse e levetta girano di meno, quanto lo zoom.
+func test_sensibilita_in_mira() -> void:
+	var r := AppRig.new(tree)
+	await r.solo()
+	r.app.set_physics_process(false)
+	var pi := r.app.player_input
+	pi.set_process(false)
+	var turn := func(pad: bool) -> float:
+		pi.yaw = 0.0
+		if pad:
+			r.axis(JOY_AXIS_RIGHT_X, 1.0)
+			pi._process(0.1)
+			r.axis(JOY_AXIS_RIGHT_X, 0.0)
+		else:
+			r.mouse(Vector2(100, 0))
+		return pi.yaw
+	for weapon in 3:
+		var w := r.app.session.client.cfg.weapons[weapon]
+		r.state().weapon = weapon
+		for pad: bool in [false, true]:
+			r.state().aim = 0
+			var free: float = turn.call(pad)
+			r.state().aim = w.aim_ticks
+			near(free / turn.call(pad), w.zoom, 0.01, "%s, %s" % [w.name, "pad" if pad else "mouse"])
+	await r.close()
+
+
+## Pausa, perdita del fuoco e scollegamento rilasciano sparo e mira; un tasto rimasto giù non riparte da solo.
+func test_rilascio_del_tiro() -> void:
+	var r := AppRig.new(tree)
+	await r.solo()
+	r.app.set_physics_process(false)
+	var pi := r.app.player_input
+	for pad: bool in [false, true]:
+		var hold := func(on: bool) -> void:
+			if pad:
+				r.axis(JOY_AXIS_TRIGGER_RIGHT, float(on), 2)
+				r.axis(JOY_AXIS_TRIGGER_LEFT, float(on), 2)
+				r.button(JOY_BUTTON_BACK, on, 2)
+			else:
+				r.click(MOUSE_BUTTON_LEFT, on)
+				r.click(MOUSE_BUTTON_RIGHT, on)
+				r.key(KEY_TAB, on)
+		var both := PlayerCmd.FIRE | PlayerCmd.AIM
+		for case: Array in [["pausa", func() -> void:
+					r.app.pause()
+					check(pi.sample().buttons == 0 and not pi.wants_scores(), "in pausa rilasciati")
+					r.app.resume()],
+				["fuoco perso", func() -> void: tree.root.focus_exited.emit()]]:
+			hold.call(true)
+			check(pi.sample().buttons == both and pi.wants_scores(), "tenuti")
+			case[1].call()
+			check(pi.sample().buttons == 0 and not pi.wants_scores(), "%s: rilasciati" % case[0])
+			if pad:
+				r.axis(JOY_AXIS_TRIGGER_RIGHT, 0.95, 2)
+				check(pi.sample().buttons == 0, "%s: il grilletto mai rilasciato non spara" % case[0])
+			hold.call(false)
+			hold.call(true)
+			pi.sample()
+			check(pi.sample().buttons == both, "%s: ripremuti valgono" % case[0])
+			hold.call(false)
+			pi.sample()
+	r.axis(JOY_AXIS_TRIGGER_RIGHT, 1.0, 2)
+	check(pi.sample().buttons == PlayerCmd.FIRE, "grilletto tenuto")
+	Input.joy_connection_changed.emit(2, false)
+	check(pi.sample().buttons == 0, "scollegamento: rilasciato")
+	await r.close()
+
+
+## Il clic, il tasto o il pulsante che chiude un menu non spara, nemmeno se resta premuto.
+func test_chiudere_il_menu_non_spara() -> void:
+	var r := AppRig.new(tree)
+	await r.solo()
+	await r.frames(30)
+	var fired := [0]
+	r.app.session.client.fired.connect(func(_s: Shot) -> void: fired[0] += 1)
+	r.app.pause()
+	await r.frames(3)
+	var at: Vector2 = tree.root.get_final_transform() * (r.app.menu.find_children("*", "Button", true, false)[0] as Button).get_global_rect().get_center()
+	for pressed: bool in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.position = at
+		e.global_position = at
+		e.pressed = pressed
+		r.send(e)
+	check(not r.app.paused, "il clic su Riprendi chiude il menu")
+	await r.frames(20)
+	check(fired[0] == 0, "clic su Riprendi")
+	r.app.pause()
+	r.click(MOUSE_BUTTON_LEFT, true)
+	r.axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	await r.tap(JOY_BUTTON_START)
+	await r.frames(20)
+	check(not r.app.paused and fired[0] == 0, "pulsanti premuti nel menu e ancora tenuti")
+	r.click(MOUSE_BUTTON_LEFT, false)
+	r.axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	r.click(MOUSE_BUTTON_LEFT, true)
+	await r.frames(3)
+	check(fired[0] > 0, "ripremuto spara")
+	r.click(MOUSE_BUTTON_LEFT, false)
+	await r.close()
+
+
+## Da soli la pausa ferma tutto; in rete la partita continua e i comandi sono neutri.
+func test_pausa_solo_e_in_rete() -> void:
+	var r := AppRig.new(tree)
+	await r.solo(2)
+	r.key(KEY_W, true)
+	r.key(KEY_SPACE, true)
+	await r.frames(8)
+	r.app.pause()
+	var server := r.app.session.server
+	var before := [server.tick_count, server.time_left, r.state().pos, r.state().vel, r.app.session.client.time_left]
+	check(r.state().mode == M.AIR, "pausa durante un salto")
+	await r.frames(40)
+	check(before == [server.tick_count, server.time_left, r.state().pos, r.state().vel, r.app.session.client.time_left], "da soli è tutto fermo")
+	check(not r.app.view.can_process(), "anche visuale, effetti e suoni")
+	r.app.resume()
+	await r.frames(10)
+	check(server.tick_count > before[0] and r.app.view.can_process(), "si riparte")
+	r.key(KEY_SPACE, false)
+	r.app.stop_game()
+	r.app.host_game(Procs.free_port())
+	while r.app.view == null:
+		await tree.physics_frame
+	await r.frames(20)
+	check(r.state().horizontal_speed() > 4.0, "in corsa")
+	r.app.pause()
+	server = r.app.session.server
+	var t := server.tick_count
+	await r.frames(20)
+	check(server.tick_count > t, "in rete la simulazione continua")
+	near(r.state().horizontal_speed(), 0.0, 0.01, "in rete il giocatore in pausa non riceve comandi")
+	check(r.app.view.can_process(), "e si continua a vedere")
+	r.key(KEY_W, false)
 	await r.close()

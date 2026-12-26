@@ -38,8 +38,10 @@ func test_menu_solo_pad() -> void:
 	near(r.app.settings.mouse_sens, before + 0.1, 0.001, "cursore con la croce")
 	await r.tap(JOY_BUTTON_B)
 	await r.tap(JOY_BUTTON_A)
+	check(r.app.menu.screen == "solo" and r.focused() == "Avvia partita", "Gioca da solo chiede i bot, con il fuoco su Avvia")
+	await r.tap(JOY_BUTTON_A)
 	await r.frames(5)
-	check(r.app.view != null and r.app.menu.screen == "", "Gioca da solo parte con il pad")
+	check(r.app.view != null and r.app.menu.screen == "", "la partita parte con il pad")
 	await r.tap(JOY_BUTTON_START)
 	check(r.focused() == "Riprendi", "pausa: fuoco su Riprendi")
 	for i in 2:
@@ -57,7 +59,9 @@ func test_menu_tastiera() -> void:
 	var m := r.app.menu
 	await _walk(r, "main", ["Gioca da solo", "Ospita", "Entra", "Impostazioni", "Esci"])
 	await _choose(r, "Ospita")
-	await _walk(r, "host", ["Avvia partita", "Indietro"])
+	for i in 2:
+		await r.tap_key(KEY_UP)
+	await _walk(r, "host", ["Bot: 3", "Difficoltà: normale", "Avvia partita", "Indietro"])
 	await _choose(r, "Indietro")
 	await _choose(r, "Entra")
 	await _walk(r, "join", ["LineEdit", "Entra", "Indietro"])
@@ -73,7 +77,7 @@ func test_menu_tastiera() -> void:
 	await r.tap_key(KEY_ENTER)
 	check(m.screen == "main", "dal campo IP a Indietro")
 	await _choose(r, "Impostazioni")
-	await _walk(r, "settings", ["HSlider", "HSlider", "Mostra FPS: acceso", "Oscillazione in corsa: accesa", "Indietro"])
+	await _walk(r, "settings", ["HSlider", "HSlider", "HSlider", "Aiuto alla mira (pad): acceso", "Mostra FPS: acceso", "Oscillazione in corsa: accesa", "Indietro"])
 	for name: String in ["mouse_sens", "pad_sens"]:
 		var before: float = r.app.settings.get(name)
 		await r.tap_key(KEY_RIGHT)
@@ -81,6 +85,10 @@ func test_menu_tastiera() -> void:
 		await r.tap_key(KEY_LEFT)
 		near(r.app.settings.get(name), before, 0.001, "%s con la freccia sinistra" % name)
 		await r.tap_key(KEY_DOWN)
+	await r.tap_key(KEY_RIGHT)
+	near(r.app.settings.volume, 0.85, 0.001, "volume con la freccia destra")
+	await r.tap_key(KEY_LEFT)
+	near(r.app.settings.volume, 0.8, 0.001, "volume con la freccia sinistra")
 	await _choose(r, "Indietro")
 	check(m.screen == "main", "Indietro dalle impostazioni")
 	await _choose(r, "Impostazioni")
@@ -94,12 +102,16 @@ func test_menu_tastiera() -> void:
 	await _choose(r, "Torna al menu")
 	check(m.screen == "main", "dal messaggio al menu")
 	await _choose(r, "Gioca da solo")
+	for i in 2:
+		await r.tap_key(KEY_UP)
+	await _walk(r, "solo", ["Bot: 3", "Difficoltà: normale", "Avvia partita", "Indietro"])
+	await _choose(r, "Avvia partita")
 	await r.frames(5)
 	check(r.app.view != null, "in partita con Invio")
 	await r.tap_key(KEY_ESCAPE)
 	await _walk(r, "pause", ["Riprendi", "Impostazioni", "Torna al menu"])
 	await _choose(r, "Impostazioni")
-	await _walk(r, "settings", ["HSlider", "HSlider", "Mostra FPS: acceso", "Oscillazione in corsa: accesa", "Indietro"])
+	await _walk(r, "settings", ["HSlider", "HSlider", "HSlider", "Aiuto alla mira (pad): acceso", "Mostra FPS: acceso", "Oscillazione in corsa: accesa", "Indietro"])
 	await _choose(r, "Indietro")
 	await _choose(r, "Riprendi")
 	check(not r.app.paused and m.screen == "", "Riprendi")
@@ -126,7 +138,7 @@ func _walk(r: AppRig, screen: String, items: Array) -> void:
 
 ## Scende fino alla voce e preme Invio.
 func _choose(r: AppRig, text: String) -> void:
-	for i in 6:
+	for i in 8:
 		if r.focused() == text:
 			break
 		await r.tap_key(KEY_DOWN)
@@ -366,6 +378,10 @@ func test_oscillazione_interruttore() -> void:
 	await _check_switch("Oscillazione in corsa: ", "accesa", "spenta", "sprint_bob")
 
 
+func test_aiuto_mira_interruttore() -> void:
+	await _check_switch("Aiuto alla mira (pad): ", "acceso", "spento", "aim_assist")
+
+
 func _check_switch(label: String, on: String, off: String, key: String) -> void:
 	DirAccess.remove_absolute(PATH)
 	for device: String in ["tastiera", "pad", "mouse"]:
@@ -597,7 +613,7 @@ func _use(r: AppRig, device: String, text: String) -> void:
 				return
 		check(false, "voce '%s' non trovata" % text)
 		return
-	for i in 6:
+	for i in 8:
 		if r.focused() == text:
 			break
 		if device == "pad":
@@ -705,7 +721,7 @@ func test_fps_finestra_disegno() -> void:
 			await tree.process_frame
 		var box := hud.fps_rect()
 		check(Rect2(Vector2.ZERO, hud.size).encloses(box) and box.get_center().x > hud.size.x * 0.75 and box.end.y < hud.size.y * 0.25, "%s: in alto a destra %s" % [window, box])
-		for other: Rect2 in [hud.fuel_rect(), hud.speed_rect(), hud.players_rect(), Rect2(hud.size * 0.5 - Vector2(4, 4), Vector2(8, 8))]:
+		for other: Rect2 in [hud.fuel_rect(), hud.speed_rect(), hud.players_rect(), hud.match_rect(), hud.weapon_rect(), hud.hp_rect(), hud.feed_rect(0), hud.board.panel_rect(), Rect2(hud.size * 0.5 - Vector2(60, 60), Vector2(120, 120))]:
 			check(not box.grow(8).intersects(other), "%s: lontano da %s" % [window, other])
 		var wide := hud.get_theme_default_font().get_string_size("9999 FPS", HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
 		check(wide <= box.size.x - 20, "quattro cifre nel riquadro (%.0f)" % wide)

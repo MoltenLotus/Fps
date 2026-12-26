@@ -14,8 +14,10 @@ var paused := false
 func _ready() -> void:
 	_bind_pad_to_menu()
 	settings.load_file()
+	settings.apply_volume()
 	player_input.settings = settings
 	hud.settings = settings
+	hud.player_input = player_input
 	add_child(player_input)
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -26,9 +28,9 @@ func _ready() -> void:
 	menu.show_main()
 	for arg in OS.get_cmdline_user_args():
 		if arg == "--solo":
-			play_solo.call_deferred()
+			play_solo.call_deferred(settings.bots, settings.bot_difficulty)
 		elif arg == "--ospita":
-			host_game.call_deferred()
+			host_game.call_deferred(GameConfig.PORT, settings.bots, settings.bot_difficulty)
 		elif arg.begins_with("--entra="):
 			join_game.call_deferred(arg.trim_prefix("--entra="))
 
@@ -50,12 +52,14 @@ func _notification(what: int) -> void:
 			session.close()
 
 
-func play_solo() -> void:
-	_begin(Session.solo())
+func play_solo(bots := 0, difficulty := BotBrain.Difficulty.NORMAL) -> void:
+	settings.save_file()
+	_begin(Session.solo(bots, difficulty))
 
 
-func host_game(port := GameConfig.PORT) -> void:
-	var s := Session.hosting(port)
+func host_game(port := GameConfig.PORT, bots := 0, difficulty := BotBrain.Difficulty.NORMAL) -> void:
+	settings.save_file()
+	var s := Session.hosting(port, bots, difficulty)
 	if s == null:
 		menu.show_message("Porta occupata", "La porta UDP %d è già in uso su questo PC. Chiudi l'altra partita ospitata e riprova." % port)
 		return
@@ -94,7 +98,7 @@ func _begin(s: Session) -> void:
 
 
 func _physics_process(_delta: float) -> void:
-	if session == null:
+	if session == null or solo_paused():
 		return
 	session.tick(player_input.sample())
 	if session.client.status == GameClient.Status.ENDED:
@@ -109,12 +113,13 @@ func _enter_arena() -> void:
 	var c := session.client
 	player_input.yaw = atan2(c.state.pos.x, c.state.pos.z)
 	player_input.pitch = 0.0
+	player_input.client = c
 	view = GameView.new()
 	view.client = c
 	view.player_input = player_input
 	add_child(view)
-	hud.client = c
 	hud.online = session.online
+	hud.client = c
 	hud.show()
 	resume()
 
@@ -132,15 +137,28 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
+## Da soli la pausa ferma tutto: simulazione, bot, tempo, effetti e suoni sotto GameView.
+func solo_paused() -> bool:
+	return paused and session != null and not session.online
+
+
 func pause() -> void:
 	paused = true
 	player_input.enabled = false
+	hud.menu_open = true
+	if solo_paused():
+		hud.frozen = true
+		view.process_mode = Node.PROCESS_MODE_DISABLED
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	menu.show_pause()
 
 
 func resume() -> void:
 	paused = false
+	hud.menu_open = false
+	hud.frozen = false
+	if view != null:
+		view.process_mode = Node.PROCESS_MODE_INHERIT
 	settings.save_file()
 	menu.close()
 	player_input.resume()
@@ -158,6 +176,7 @@ func stop_game() -> void:
 	hud.client = null
 	hud.hide()
 	player_input.enabled = false
+	player_input.client = null
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	menu.show_main()
 
