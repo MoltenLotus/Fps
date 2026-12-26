@@ -736,3 +736,53 @@ func test_efficacia_fotogrammi() -> void:
 		note("%s, normale a 30, 60 e 144 fps: %.1f%%, %.1f%%, %.1f%%" % ([case[0]] + out))
 		check(out.max() - out.min() <= 5.0, "%s: uguale a ogni ritmo" % case[0])
 	await r.close()
+
+
+## Nemico quasi sopra o sotto: la visuale non gira mai di colpo, né seguendolo né con L2.
+func test_quasi_in_verticale() -> void:
+	await _begin()
+	for case: Array in [[3.0, 0.3], [8.0, 0.3], [8.0, 0.05], [8.0, 3.0], [-8.0, 0.3], [6.0, 4.0]]:
+		for pull: bool in [false, true]:
+			pi._assist.reset()
+			enemy.pos = Vector3(-1.0, case[0], -case[1])
+			_ads(0, 0.0)
+			_aim(2.0 if pull else 0.0)
+			r.axis(JOY_AXIS_TRIGGER_LEFT, 1.0 if pull else 0.0)
+			var top := 0.0
+			for i in 24:
+				enemy.pos.x += 5.0 * DT
+				var was := pi.yaw
+				pi._process(DT)
+				top = maxf(top, absf(rad_to_deg(angle_difference(was, pi.yaw))) / DT)
+			r.axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
+			for i in 40: # Attesa tra due richiami.
+				pi._process(DT)
+			check(top < 240.0, "%s, L2 %s: %.0f°/s" % [case, pull, top])
+			if absf(case[0]) == 8.0 and case[1] < 1.0:
+				near(top, 0.0, 1e-3, "%s, L2 %s: in verticale nessuna rotazione" % [case, pull])
+	await r.close()
+
+
+## Levetta sinistra che trema sul bordo della zona morta: l'inseguimento non va a scatti.
+func test_levetta_sul_bordo() -> void:
+	await _begin()
+	for i in 12:
+		pi._process(DT)
+	var jump := 0.0
+	var last := 0.0
+	for i in 60:
+		r.axis(JOY_AXIS_LEFT_X, 0.17 if i % 2 else 0.14)
+		enemy.pos.x += 5.0 * DT
+		var was := pi.yaw
+		pi._process(DT)
+		var speed := absf(rad_to_deg(angle_difference(was, pi.yaw))) / DT
+		if i > 1:
+			jump = maxf(jump, absf(speed - last))
+		last = speed
+	check(jump < 4.0, "variazione massima %.1f°/s" % jump)
+	r.axis(JOY_AXIS_LEFT_X, 1.0)
+	enemy.pos.x = 0.0
+	_aim(0.0)
+	pi._process(DT)
+	near(_follow(5.0), 0.7, 0.05, "levetta in uso: inseguimento pieno")
+	await r.close()

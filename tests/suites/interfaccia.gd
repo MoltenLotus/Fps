@@ -890,6 +890,10 @@ func test_fps_finestra_valore() -> void:
 	var drawn: Array[int] = []
 	var on_draw := func() -> void: drawn.append(Time.get_ticks_usec())
 	RenderingServer.frame_post_draw.connect(on_draw)
+	# I primi fotogrammi preparano modelli e materiali: uno solo può durare più di mezzo secondo senza
+	# scheda grafica. R11b vale a ritmo stabile, quindi si misura dopo.
+	while drawn.size() < 15:
+		await tree.process_frame
 	# 25 e 40 si distinguono dai 60 passi di simulazione. L'ultimo caso avanza senza disegnare.
 	for fps: int in [25, 40, 60, 90, 0]:
 		RenderingServer.render_loop_enabled = fps > 0
