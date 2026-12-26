@@ -16,7 +16,7 @@ tastiera/pad ─ PlayerInput ─ PlayerCmd ─┬─ GameClient (predizione) ─
 | `net/` | messaggi binari, trasporti in memoria ed ENet, rete disturbata simulata |
 | `game/` | `GameServer`, `Combat` (compensazione e colpi), `GameClient`, `Session` (solo, ospita, entra) |
 | `bots/` | `BotBrain` (decide), `BotView` (percepisce), `BotNav`, `BotFight`, `BotAim`, `BotSkill`; vivono solo sul server |
-| `client/` | applicazione, menu, HUD, input, telecamera, sagome |
+| `client/` | applicazione, menu, HUD, input, telecamera, sagome, modelli delle armi, effetti, suoni |
 | `tests/` | suite, processi di prova, intermediario UDP, schermate |
 
 ## Simulazione
@@ -99,5 +99,17 @@ Ogni segnale di `GameClient` esce una volta sola.
 - La pausa in solitaria (`App.solo_paused()`) non chiama più `Session.tick()` e disattiva `GameView`: effetti e suoni figli di quel nodo si fermano con lui.
 - Il volume è quello del bus Master (`Settings.apply_volume()`): chi crea suoni non deve applicarlo una seconda volta.
 
+## Grafica e suoni
+Solo disegno: `GameView` scrive nel client soltanto `client.shown`.
+
+- `GameView` tiene telecamera (zoom, rinculo, visuale da morti), sagome, `ViewWeapon`, `Effects` e `GameAudio`, e collega gli eventi del client.
+- `WeaponModels` costruisce i modelli con `MeshKit` in thread, all'ingresso in partita. Lo stesso modello serve in prima persona e in mano alle sagome. `Model` porta i punti d'uso: volata, linea di mira, appoggio della mano.
+- `ViewWeapon` disegna arma e braccia con profondità ridotta e campo visivo proprio, così non attraversano le pareti. In mira allinea `sight` al centro. Del cannocchiale disegna solo il bordo nero: il reticolo spetta all'HUD.
+- `RemoteAvatar` piega le ossa di `BodyModel` partendo dal centro di `HitZones.head()`: la testa disegnata segue sempre la zona colpita.
+- `Effects` usa posti fissi (32 segni, 48 traccianti, 12 lampi): il nuovo prende il posto del più vecchio.
+- `SoundSynth` calcola tutti i suoni in thread all'avvio. `GameAudio` ha 24 voci, 9 riservate ai propri suoni; escono dal bus "Effetti", limitato a -1 dB, verso Master. Se la simulazione è ferma da oltre 0,25 s i suoni si sospendono.
+- Schermate: `tests/shots_armi.gd`.
+
 ## Come estendere
 - **Mappe**: un altro elenco di pezzi come `ArenaData.pieces()`, più punti e passaggi in `ArenaRoutes`: i tratti a piedi tra punti alla stessa quota si ricavano dalla geometria, i passaggi speciali si elencano. `bot:passaggi` prova che ognuno riesca.
+- **Modelli d'arma**: una funzione in `WeaponModels.BUILDERS` con la chiave di `model`. **Suoni**: una voce in `SoundSynth`, volume e precedenza in `GameAudio`.

@@ -1,10 +1,18 @@
 class_name GameView
 extends Node3D
-## Telecamera in prima persona, arena e giocatori remoti. Solo disegno: non cambia lo stato.
+## Telecamera in prima persona, arena, arma, giocatori remoti, effetti e suoni. Solo disegno:
+## legge lo stato e gli eventi di GameClient, non cambia nulla (a parte `client.shown`).
+
+const DEATH_TURN := 6.0 ## Rapidità con cui la visuale si gira verso chi ha ucciso.
+const PAUSE_AFTER := 0.25 ## Simulazione ferma da tanto: anche i suoni si fermano.
 
 var client: GameClient
 var player_input: PlayerInput
 var camera := Camera3D.new()
+var weapon: ViewWeapon
+var effects := Effects.new()
+var audio := GameAudio.new()
+var zoom := 1.0 ## Ingrandimento mostrato adesso.
 
 var _avatars := {} ## id -> RemoteAvatar
 var _eye := GameConfig.new().stand_eye
@@ -13,6 +21,19 @@ var _last_y := NAN
 var _step_offset := 0.0
 var _bob_weight := 0.0 ## 0 = nessuna oscillazione, 1 = piena.
 var _bob_time := 0.0
+var _clock := -1 ## Ultimo passo visto, per interpolare il rinculo tra due passi.
+var _recoil: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
+var _still := 0.0 ## Da quanto la simulazione non avanza.
+var _killer := 0
+var _killer_at := Vector3.INF ## Ultimo posto noto di chi ha ucciso.
+var _death_look := Vector2.INF ## Sguardo da morti: imbardata, beccheggio.
+var _mode := PlayerState.Mode.GROUND
+var _fall := 0.0
+var _stride := 0.0
+var _was := {} ## id -> ultima vista di ogni remoto, per i suoni.
+var _rng := RandomNumberGenerator.new()
+var _warm: RemoteAvatar
+var _frames := 0
 
 
 func _ready() -> void:
@@ -23,6 +44,47 @@ func _ready() -> void:
 	camera.near = 0.05
 	camera.far = 200.0
 	camera.make_current()
+	WeaponModels.prepare(client.cfg if client != null else GameConfig.new())
+	weapon = ViewWeapon.new()
+	camera.add_child(weapon)
+	add_child(effects)
+	add_child(audio)
+	weapon.cue.connect(func(sound: String) -> void: audio.play(sound))
+	_warm_up()
+	if client != null:
+		_listen()
+
+
+## Una sagoma microscopica con tutti i materiali di morte e protezione, per tre fotogrammi: così
+## la prima uccisione non fa scattare l'immagine.
+func _warm_up() -> void:
+	var a := RemoteAvatar.new()
+	camera.add_child(a)
+	a.apply(Protocol.RemoteView.new(), 0.0)
+	a.transform = Transform3D(Basis.from_scale(Vector3.ONE * 0.0005), Vector3(0, 0, -1))
+	a._set_fade(0.5)
+	a._body.material_overlay = a._shield
+	_warm = a
+
+
+func _listen() -> void:
+	client.fired.connect(_on_fired)
+	client.dry_fired.connect(func() -> void: audio.play("vuoto"))
+	client.remote_fired.connect(_on_remote_fired)
+	client.hit_confirmed.connect(func(h: Protocol.Hit) -> void: audio.play("colpo_testa" if h.head else "colpo"))
+	client.damaged.connect(func(d: Protocol.Damage) -> void:
+		audio.play("danno")
+		_killer_at = d.from)
+	client.killed.connect(_on_killed)
+	client.match_changed.connect(func(m: Protocol.MatchChange) -> void:
+		if m.phase != Protocol.Phase.TRAINING:
+			audio.play("fine" if m.phase == Protocol.Phase.OVER else "inizio"))
+	client.respawned.connect(func() -> void: audio.play("ricomparsa"))
+
+
+## Volume generale, da 0 a 1; 0 = muto.
+func set_volume(amount: float) -> void:
+	GameAudio.set_volume(amount)
 
 
 ## Campo visivo verticale che in 16:9 dà quello orizzontale richiesto.
@@ -33,9 +95,18 @@ static func vertical_fov() -> float:
 func _process(delta: float) -> void:
 	if client == null or client.status != GameClient.Status.PLAYING:
 		return
+	_frames += 1
+	if _frames == 4:
+		_warm.queue_free()
 	var fraction := Engine.get_physics_interpolation_fraction()
+	_still = _still + delta if client._clock == _clock else 0.0
+	audio.set_paused(_still > PAUSE_AFTER)
+	weapon.advance_aim(client, fraction)
 	_update_camera(delta, fraction)
 	_update_avatars(delta, fraction)
+	weapon.update(delta, client, Vector2(player_input.yaw, player_input.pitch), camera, player_input.settings.sprint_bob)
+	effects.update(delta, camera.global_transform)
+	_own_sounds(delta)
 
 
 func _update_camera(delta: float, fraction: float) -> void:
@@ -52,7 +123,39 @@ func _update_camera(delta: float, fraction: float) -> void:
 	var bob := _update_bob(delta, s)
 	var right := Vector3(cos(player_input.yaw), 0, -sin(player_input.yaw))
 	camera.position = pos + Vector3(0, _eye + _step_offset + bob.y, 0) + right * bob.x
-	camera.rotation = Vector3(player_input.pitch, player_input.yaw, _roll + bob.z)
+	var look := _look(delta, s, fraction)
+	camera.rotation = Vector3(look.y, look.x, _roll + bob.z)
+	zoom = lerpf(1.0, client.cfg.weapons[s.weapon].zoom, smoothstep(0.0, 1.0, weapon.aim)) if not s.dead else 1.0
+	camera.fov = zoomed_fov(zoom)
+
+
+## Lo zoom divide la tangente di metà campo visivo.
+static func zoomed_fov(amount: float) -> float:
+	return rad_to_deg(2.0 * atan(tan(deg_to_rad(vertical_fov() * 0.5)) / amount)) if amount != 1.0 else vertical_fov()
+
+
+## Sguardo con il rinculo della simulazione; da morti, verso chi ha ucciso.
+func _look(delta: float, s: PlayerState, fraction: float) -> Vector2:
+	if client._clock != _clock:
+		_clock = client._clock
+		_recoil = [_recoil[1], s.recoil]
+	var recoil := _recoil[0].lerp(s.recoil, fraction)
+	var limit := deg_to_rad(GameConfig.PITCH_LIMIT_DEG)
+	var look := Vector2(player_input.yaw + deg_to_rad(recoil.x), clampf(player_input.pitch + deg_to_rad(recoil.y), -limit, limit))
+	if not s.dead:
+		_death_look = Vector2.INF
+		return look
+	if not _death_look.is_finite():
+		_death_look = Vector2(camera.rotation.y, camera.rotation.x)
+	if _killer != 0 and _was.has(_killer) and not _was[_killer].dead:
+		_killer_at = _was[_killer].pos + Vector3(0, 1.3, 0)
+	if _killer != 0 and _killer_at.is_finite():
+		var d := _killer_at - camera.position
+		if d.length() > 0.5:
+			var k := 1.0 - exp(-DEATH_TURN * delta)
+			_death_look.x = lerp_angle(_death_look.x, atan2(-d.x, -d.z), k)
+			_death_look.y = lerpf(_death_look.y, clampf(atan2(d.y, Vector2(d.x, d.z).length()), -limit, limit), k)
+	return _death_look
 
 
 ## Oscillazione leggerissima in sprint: x laterale, y verticale (metri), z inclinazione.
@@ -91,8 +194,118 @@ func _update_avatars(delta: float, fraction: float) -> void:
 		if not id in ids:
 			_avatars[id].queue_free()
 			_avatars.erase(id)
+			_was.erase(id)
+			audio.stop_loops(id)
 	for id: int in ids:
 		if not _avatars.has(id):
-			_avatars[id] = RemoteAvatar.new(id)
-			add_child(_avatars[id])
-		_avatars[id].apply(client.remote_view(id, at), delta)
+			var fresh := RemoteAvatar.new(id)
+			fresh.cfg = client.cfg
+			fresh.footstep.connect(func(where: Vector3, speed: float) -> void: _remote_step(id, where, speed))
+			_avatars[id] = fresh
+			add_child(fresh)
+		var v := client.remote_view(id, at)
+		var avatar: RemoteAvatar = _avatars[id]
+		if v.dead and is_nan(avatar.floor_y):
+			var ground := client.sim.world.ray(v.pos + Vector3(0, 0.1, 0), v.pos + Vector3(0, -30, 0), SimWorld.LAYER_SOLID)
+			avatar.floor_y = ground.position.y if not ground.is_empty() else v.pos.y
+		avatar.apply(v, delta)
+		_remote_sounds(id, v)
+		_was[id] = v
+
+
+# --- Eventi ---
+
+func _on_fired(shot: Shot) -> void:
+	var w := client.cfg.weapons[shot.weapon]
+	weapon.fire(w)
+	audio.play(SoundSynth.shot_key(w.sound), 0.0, _rng.randf_range(0.97, 1.03))
+	_draw_shot(shot, weapon.muzzle_world(camera), w)
+
+
+func _on_remote_fired(shot: Shot) -> void:
+	var w := client.cfg.weapons[shot.weapon]
+	var from := shot.origin
+	if _avatars.has(shot.player):
+		var avatar: RemoteAvatar = _avatars[shot.player]
+		avatar.fire()
+		from = avatar.muzzle()
+	effects.flash(from, 0.20 + 0.05 * minf(w.recoil_up, 4.0))
+	audio.play_at(SoundSynth.shot_key(w.sound), from, shot.player, 4.0, _rng.randf_range(0.96, 1.04))
+	_draw_shot(shot, from, w)
+
+
+func _draw_shot(shot: Shot, from: Vector3, w: WeaponDef) -> void:
+	var small := w.pellets > 1
+	for hit in client.trace(shot, client.shown if not is_nan(client.shown) else client.render_tick()):
+		effects.tracer(from, hit.to, w.damage >= 50.0)
+		if hit.kind == GameClient.Impact.WALL:
+			effects.wall(hit.to, hit.normal, small)
+		elif hit.kind == GameClient.Impact.PLAYER and hit.id != client.id:
+			effects.player(hit.to, hit.normal)
+
+
+func _on_killed(k: Protocol.Kill) -> void:
+	if k.victim == client.id:
+		_killer = k.killer
+		if k.killer == 0 or k.killer == client.id:
+			_killer = 0
+		audio.stop_loops(0)
+		audio.play("morte")
+	elif k.killer == client.id:
+		audio.play("uccisione")
+	if k.victim != client.id and _was.has(k.victim):
+		audio.play_at("morte", _was[k.victim].pos + Vector3(0, 1, 0), k.victim)
+
+
+# --- Suoni del movimento ---
+
+func _own_sounds(delta: float) -> void:
+	var s := client.state
+	var alive := not s.dead and not s.frozen
+	audio.loop("jetpack~", alive and s.jet_on)
+	audio.loop("scivolata~", alive and s.mode == PlayerState.Mode.SLIDE)
+	audio.loop("muro~", alive and s.mode == PlayerState.Mode.WALL)
+	if not alive:
+		_mode = s.mode
+		_fall = 0.0
+		return
+	if s.mode != _mode:
+		if s.mode == PlayerState.Mode.AIR and s.vel.y > 3.0:
+			audio.play("salto")
+		elif s.mode != PlayerState.Mode.AIR and _mode == PlayerState.Mode.AIR and _fall < -3.0:
+			audio.play("atterraggio", clampf(-_fall - 12.0, -6.0, 6.0))
+			_stride = 0.0
+		_mode = s.mode
+	_fall = s.vel.y
+	var speed := s.horizontal_speed()
+	if s.mode == PlayerState.Mode.GROUND and speed > 1.0:
+		_stride += speed * delta
+		if _stride > (2.1 if s.sprinting else 1.75):
+			_stride = 0.0
+			audio.play("passo_%d" % _rng.randi_range(1, 4), -7.0 if s.crouched else (2.0 if s.sprinting else 0.0), _rng.randf_range(0.93, 1.07))
+
+
+func _remote_step(id: int, at: Vector3, speed: float) -> void:
+	if camera.global_position.distance_to(at) < 30.0:
+		audio.play_at("passo_%d" % _rng.randi_range(1, 4), at, id, 12.0 if speed > 3.0 else 4.0, _rng.randf_range(0.9, 1.05))
+
+
+func _remote_sounds(id: int, v: Protocol.RemoteView) -> void:
+	var at := v.pos + Vector3(0, 1, 0)
+	audio.loop("jetpack~", v.jet_on and not v.dead, id, at)
+	audio.loop("scivolata~", v.mode == PlayerState.Mode.SLIDE and not v.dead, id, at)
+	audio.loop("muro~", v.mode == PlayerState.Mode.WALL and not v.dead, id, at)
+	var old: Protocol.RemoteView = _was.get(id)
+	if old == null or v.dead:
+		return
+	if v.teleports != old.teleports:
+		audio.play_at("ricomparsa", at, id, 3.0)
+		return
+	if v.mode == PlayerState.Mode.AIR and old.mode != v.mode and v.vel.y > 3.0:
+		audio.play_at("salto", at, id, 6.0)
+	elif old.mode == PlayerState.Mode.AIR and v.mode != old.mode and old.vel.y < -3.0:
+		audio.play_at("atterraggio", v.pos, id, 6.0)
+	if v.reloading != old.reloading:
+		audio.play_at("caricatore_via" if v.reloading else "otturatore", at, id, 6.0)
+	if v.weapon != old.weapon:
+		audio.play_at("cambio", at, id, 5.0)
