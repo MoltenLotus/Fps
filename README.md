@@ -23,7 +23,7 @@ Sparatutto in prima persona con jetpack e corsa sui muri: tutti contro tutti in 
 
 In alto a destra compaiono i fotogrammi al secondo (FPS), al massimo quelli del monitor; si spengono da **Impostazioni**, voce "Mostra FPS".
 
-La scivolata richiede lo sprint: attivalo, poi premi Cerchio. Premendolo durante un salto partito in sprint, si scivola all'atterraggio. Alla fine lo sprint riprende da solo; con il pad dura finché si avanza: finisce lasciando la levetta o spingendola di lato o indietro, e per ripartire si ripreme L3.
+La scivolata richiede lo sprint: attivalo, poi premi Cerchio. Premendolo durante un salto partito in sprint, si scivola all'atterraggio. Alla fine lo sprint riprende da solo; con il pad dura finché si avanza: finisce lasciando la levetta o tenendola tutta di lato per più di un quarto di secondo, oppure subito andando indietro, e per ripartire si ripreme L3. L3 vale anche se premuto un attimo prima di spingere la levetta in avanti.
 
 In sprint la visuale oscilla appena, per distinguere la corsa veloce dal passo normale: si spegne da **Impostazioni**, voce "Oscillazione in corsa".
 

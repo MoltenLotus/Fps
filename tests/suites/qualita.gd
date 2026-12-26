@@ -18,13 +18,43 @@ func test_r15_cinque_minuti() -> void:
 	check(r.values.size() > secs * 60 * 12 * 0.8, "campioni dei remoti sufficienti (%d)" % r.values.size())
 	check(r.percentile(0.95) <= 0.15, "scarto remoti 95%% %.3f m" % r.percentile(0.95))
 	note("remoti: scarto 95%% %.4f m, max %.3f m su %d campioni" % [r.percentile(0.95), r.top(), r.values.size()])
-	check(q.stuck == 0, "%d finestre di 10 s senza movimento" % q.stuck)
+	check(q.stuck.is_empty(), "bloccati: %s" % "; ".join(q.stuck))
 	check(q.proxy.legs.size() == 4, "quattro collegamenti nell'intermediario")
 	for leg: Dictionary in q.proxy.legs:
 		check(leg.up_kbit <= 256 and leg.down_kbit <= 256, "traffico entro 256 kbit/s")
 		check(leg.lost > 0, "la perdita simulata è attiva")
 		note("traffico client: %.0f kbit/s in uscita, %.0f in entrata; %d pacchetti persi" % [leg.up_kbit, leg.down_kbit, leg.lost])
 	_check_rest(q)
+
+
+## Traccia come quella del server: 60 s, un giocatore; `at` dà la posizione a ogni passo.
+func _trace(at: Callable) -> PackedFloat32Array:
+	var raw := PackedFloat32Array()
+	for i in 3600:
+		var p: Vector3 = at.call(i)
+		raw.append_array([i, 1, p.x, p.y, p.z, i, 1.0])
+	return raw
+
+
+## Il criterio di R15 riconosce chi è bloccato davvero e non chi si muove in poco spazio.
+func test_criterio_bloccato() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var lap := func(i: int) -> Vector3: return Vector3(20.0 * sin(i * 0.006), 0, 0)
+	for case: Array in [
+		["fermo", func(_i: int) -> Vector3: return Vector3.ZERO],
+		["tremolio di 20 cm", func(_i: int) -> Vector3: return Vector3(rng.randf_range(-0.1, 0.1), 0, rng.randf_range(-0.1, 0.1))],
+		["salti sul posto", func(i: int) -> Vector3: return Vector3(0, 1.2 * absf(sin(i * 0.07)), 0.05 * sin(i * 1.0))],
+		["avanti e indietro di 1,6 m, senza uscita", func(i: int) -> Vector3: return Vector3(0.8 * sin(i * 0.1), 0, 0)],
+		["tremolio solo da 25 a 36 s", func(i: int) -> Vector3: return lap.call(i) if i < 1500 or i > 2160 else lap.call(1500) + Vector3(0.1 * sin(i * 1.5), 0, 0)],
+	]:
+		check(not Quality.blocked(_trace(case[1]), 60.0).is_empty(), "deve risultare bloccato: " + case[0])
+	for case: Array in [
+		["percorso libero", lap],
+		["14 s di rimbalzi in 2,8 m, poi via", func(i: int) -> Vector3: return lap.call(i) if i < 1200 or i > 2040 else lap.call(1200) + Vector3(1.4 * sin((i - 1200) * 0.0748), 0, 0)],
+	]:
+		var found := Quality.blocked(_trace(case[1]), 60.0)
+		check(found.is_empty(), "non è bloccato: %s (%s)" % [case[0], "; ".join(found)])
 
 
 ## Comandi rilasciati: (a) da 1 s in poi stesso stato a parità di comando elaborato;

@@ -109,7 +109,7 @@ Decisioni già prese: Godot 4.8 e GDScript; prima PC Windows, poi console; rete 
 | Menu: scegli, conferma, indietro | mouse o frecce, Invio, Esc | croce direzionale, A / Croce, B / Cerchio |
 
 - Zona morta delle levette 0,15 [REG]: a levetta ferma non c'è deriva. La velocità segue l'inclinazione della levetta.
-- Lo sprint del pad resta attivo durante salto, scivolata e accovacciamento; si spegne soltanto quando la levetta non è più in avanti (rilasciata, solo di lato o indietro), oltre che in pausa o scollegando il pad. L3 può solo accenderlo, mai spegnerlo: premuto a raffica, a terra, in aria, sul muro o in scivolata, non cambia nulla se è già attivo. A levetta ferma L3 non ha effetto. Per ripartire dopo essersi fermati si ripreme L3.
+- Lo sprint del pad resta attivo durante salto, scivolata e accovacciamento; si spegne quando la levetta resta non in avanti (rilasciata o solo di lato) per più di **0,25 s** [REG], così una curva stretta o un'incertezza non lo annullano; subito (entro 2 passi) se va indietro (oltre 115° dall'avanti [REG]), in pausa o scollegando il pad. Nel frattempo, senza avanzare, la velocità è quella normale (R2). L3 può solo accenderlo, mai spegnerlo: premuto a raffica, a terra, in aria, sul muro o in scivolata, non cambia nulla se è già attivo. L3 premuto fino a **0,25 s** [REG] prima di spingere la levetta in avanti vale lo stesso; a levetta ferma più a lungo non ha effetto. Per ripartire dopo essersi fermati si ripreme L3.
 - Scollegando il pad i suoi comandi si azzerano entro 0,1 s e tastiera e mouse continuano a funzionare.
 
 **R10. Menu minimo**, in italiano: Gioca da solo, Ospita, Entra (campo IP e pulsante), Impostazioni, Esci.
@@ -169,7 +169,8 @@ Decisioni già prese: Godot 4.8 e GDScript; prima PC Windows, poi console; rete 
 | Velocità alta contro spigoli o pareti sottili (0,2 m) | nessun attraversamento a 12 m/s in orizzontale e 40 m/s in caduta |
 | PC lento (20 fotogrammi al secondo) | stesse altezze e distanze entro le tolleranze |
 | L3 premuto a raffica avanzando (a terra, in aria, sul muro, in scivolata) | lo sprint resta attivo a ogni pressione, senza cali di velocità né interruzioni dell'oscillazione dovuti a L3 |
-| Levetta rilasciata o indietro, anche in aria, poi di nuovo avanti | velocità normale finché non si ripreme L3 |
+| Levetta rilasciata o di lato per più di 0,25 s, o indietro, anche in aria, poi di nuovo avanti | velocità normale finché non si ripreme L3 |
+| Curva in corsa con la levetta tutta di lato per meno di 0,25 s | tornando avanti lo sprint riprende da solo |
 | Cerchio premuto in aria dopo un salto da fermo o a velocità normale | nessuna scivolata; se tenuto, accovacciati all'atterraggio |
 | Salto in sprint, ma atterraggio sotto 6,5 m/s (urto, frenata) | nessuna scivolata; se tenuto, accovacciati |
 | Cerchio in aria, poi aggancio a un muro | la corsa sul muro non cambia; la pressione vale all'atterraggio se tenuta o entro 0,75 s |
