@@ -35,6 +35,8 @@ var slide_start_speed := 10.0
 var slide_end_speed := 5.0
 var slide_time := 0.8
 var slide_cooldown := 0.5
+var slide_buffer_time := 0.75 ## Validità di un tocco in volo, fino all'atterraggio.
+var slide_land_time := 0.1 ## Pressione ancora valida dopo l'atterraggio.
 
 # --- Jetpack (carburante 0..1) ---
 var jet_burn_time := 1.0
@@ -66,7 +68,8 @@ const SYNCED: Array[StringName] = [
 	&"max_slope_deg", &"run_speed", &"sprint_speed", &"crouch_speed", &"ground_accel",
 	&"sprint_angle_deg", &"max_horizontal_speed", &"max_fall_speed", &"gravity", &"jump_speed",
 	&"coyote_time", &"jump_buffer_time", &"air_accel", &"air_speed", &"slide_min_speed",
-	&"slide_start_speed", &"slide_end_speed", &"slide_time", &"slide_cooldown", &"jet_burn_time",
+	&"slide_start_speed", &"slide_end_speed", &"slide_time", &"slide_cooldown",
+	&"slide_buffer_time", &"slide_land_time", &"jet_burn_time",
 	&"jet_target_speed", &"jet_accel", &"jet_ignition_cost", &"jet_recharge_delay",
 	&"jet_recharge_time", &"wall_min_height", &"wall_min_speed", &"wall_max_tilt_deg",
 	&"wall_speed", &"wall_time", &"wall_level_time", &"wall_slip_accel", &"wall_max_runs",

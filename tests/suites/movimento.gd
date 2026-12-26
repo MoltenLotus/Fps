@@ -357,6 +357,259 @@ func test_r4_spazio_basso() -> void:
 	check(r3.s.pos.z > -10.0, "in piedi non passa")
 
 
+## In salto dopo `run_up` passi di rincorsa in sprint.
+static func _sprint_jump(r: SimRig, run_up := 30) -> void:
+	r.run(run_up, F, S)
+	r.step(F, S | J)
+
+
+func test_r4_un_tocco_basta() -> void:
+	var r := SimRig.new()
+	r.run(60, F, S)
+	var z := r.s.pos.z
+	r.step(F, S | C)
+	var n := 1
+	while r.s.mode == M.SLIDE and n < 200:
+		r.step(F, S)
+		n += 1
+	near(n / 60.0, 0.8, 0.02, "durata")
+	near(z - r.s.pos.z, 6.0, 0.3, "distanza")
+	check(not r.s.crouched and r.s.sprinting, "in piedi e in sprint")
+	# Anche lasciando la levetta, e senza lo sprint alla fine.
+	var r2 := SimRig.new()
+	r2.run(60, F, S)
+	r2.step(F, S | C)
+	r2.run(40)
+	check(r2.s.mode == M.SLIDE, "continua senza alcun comando")
+	r2.run(20, F)
+	check(r2.s.horizontal_speed() < 5.01 and not r2.s.sprinting, "senza sprint si torna a passo normale")
+
+
+## Finestra del tocco in volo: 0,75 s, non un passo di più.
+func test_r4_finestra_del_tocco() -> void:
+	for case: Array in [[1, true], [20, true], [44, true], [45, true], [46, false], [60, false]]:
+		for held: bool in [false, true]:
+			var r := SimRig.new([ArenaData.box("p", Vector3(-3, 0, -4), Vector3(3, 14, 5))], Vector3(0, 14.01, 0))
+			r.until(func() -> bool: return r.s.mode == M.AIR, 100, F, S)
+			check(r.s.sprint_flight, "partito in sprint")
+			var twin := r.s.copy()
+			var t := 0
+			while r.s.mode == M.AIR:
+				r.step(F, S)
+				t += 1
+			r.s = twin
+			r.run(t - case[0], F, S)
+			r.step(F, S | C)
+			r.run(case[0] - 1, F, S | (C if held else 0))
+			check(r.grounded(), "atterrato")
+			r.step(F, S | (C if held else 0))
+			check((r.s.mode == M.SLIDE) == (case[1] or held), "%s %d passi prima (stato %d)" % ["tenuto da" if held else "tocco", case[0], r.s.mode])
+			if held or case[1]:
+				near(r.s.horizontal_speed(), 10.0, 0.15, "parte a 10 m/s")
+			elif not case[1]:
+				check(not r.s.crouched, "tocco scaduto: nessun effetto")
+
+
+## Dopo il contatto: 0,1 s, con la velocità di atterraggio.
+func test_r4_subito_dopo_il_contatto() -> void:
+	for case: Array in [[1, true], [6, true], [7, false]]:
+		var r := SimRig.new()
+		_sprint_jump(r)
+		r.until(r.grounded, 60, F, S)
+		# Comandi lasciati: si frena, ma vale la velocità di atterraggio.
+		r.run(case[0] - 1)
+		if case[0] == 6:
+			check(r.s.horizontal_speed() < 6.5, "già sotto 6,5 m/s")
+		r.step(Vector2.ZERO, C)
+		check((r.s.mode == M.SLIDE) == case[1], "pressione al passo %d dal contatto" % case[0])
+
+
+func test_r4_dopo_un_salto_condizioni() -> void:
+	# Partenza a velocità normale o da fermo: mai, anche con lo sprint premuto in volo.
+	for run_up: int in [0, 30]:
+		var r := SimRig.new()
+		r.run(run_up, F)
+		r.step(F, J)
+		r.run(20, F, S)
+		r.until(r.grounded, 60, F, S | C)
+		r.step(F, S | C)
+		check(r.s.mode == M.GROUND and r.s.crouched, "partito senza sprint: accovacciati")
+	# Atterraggio lento: una frenata in volo.
+	for case: Array in [[6.4, false], [6.6, true]]:
+		var r := SimRig.new()
+		_sprint_jump(r)
+		r.run(30, Vector2.ZERO, C)
+		r.s.vel = Vector3(0, r.s.vel.y, -case[0])
+		r.until(func() -> bool: return r.s.mode != M.AIR, 60, Vector2.ZERO, C)
+		r.step(Vector2.ZERO, C)
+		check((r.s.mode == M.SLIDE) == case[1] and r.s.crouched, "atterraggio a %.1f m/s" % case[0])
+	# Discesa da un bordo in sprint; lo sprint può anche finire in volo.
+	var e := SimRig.new([ArenaData.box("p", Vector3(-3, 0, -4), Vector3(3, 1, 5))], Vector3(0, 1.01, 0))
+	e.until(func() -> bool: return e.s.mode == M.AIR, 100, F, S)
+	e.step(F, C)
+	check(e.until(func() -> bool: return e.s.mode == M.SLIDE, 60, F), "caduta da un bordo")
+	# Salto entro 0,1 s dal bordo: lo stacco resta quello in sprint.
+	e.place(Vector3(0, 1.01, 0))
+	e.until(func() -> bool: return e.s.mode == M.AIR, 100, F, S)
+	e.run(2, F, S)
+	e.step(F, S | J)
+	check(e.s.vel.y > 6.0, "salto dopo il bordo")
+	e.run(20, F, S)
+	e.step(F, S | C)
+	check(e.until(func() -> bool: return e.s.mode == M.SLIDE, 60, F, S), "scivolata dopo il salto dal bordo")
+
+
+## Premere "abbassati" in volo non cambia nulla fino al contatto, nemmeno sul muro.
+func test_r4_in_aria_nessun_effetto() -> void:
+	for scene: String in ["salto", "jetpack", "muro", "da scivolata"]:
+		var a := SimRig.new([wall_left()] if scene == "muro" else [])
+		var b := SimRig.new([wall_left()] if scene == "muro" else [])
+		var i := 0
+		for r: SimRig in [a, b]:
+			r.run(20, F, S)
+			if scene == "da scivolata":
+				r.step(F, S | C)
+				r.run(10, F, S)
+			r.step(F, S | J)
+		while a.s.mode in [M.AIR, M.WALL] and i < 400:
+			var btn := S | (J if scene == "jetpack" and i in range(15, 50) else 0)
+			a.step(F, btn)
+			b.step(F, btn | (C if i % 23 > 3 else 0))
+			i += 1
+			if not check(a.s.pos == b.s.pos and a.s.vel == b.s.vel and a.s.fuel == b.s.fuel and a.s.crouched == b.s.crouched and a.s.mode == b.s.mode,
+					"%s: differenza al passo %d" % [scene, i]):
+				break
+		if scene == "muro":
+			check(i > 80, "la corsa sul muro è avvenuta")
+		b.step(F, S)
+		check(b.s.mode == M.SLIDE, "%s: all'atterraggio scivola" % scene)
+
+
+func test_r4_una_pressione_una_scivolata() -> void:
+	# Tenuto da prima del salto e già usato.
+	var r := SimRig.new()
+	r.run(30, F, S)
+	r.run(10, F, S | C)
+	check(r.s.mode == M.SLIDE, "prima scivolata")
+	r.step(F, S | C | J)
+	r.until(r.grounded, 60, F, S | C)
+	for i in 60:
+		r.step(F, S | C)
+		if not check(r.s.mode == M.GROUND and r.s.crouched, "tasto già usato: accovacciati"):
+			break
+	# Attesa ancora in corso all'atterraggio: niente scivolata, niente coda.
+	for held: bool in [false, true]:
+		var q := SimRig.new([ArenaData.box("p", Vector3(-3, 0, -9), Vector3(3, 0.6, 5))], Vector3(0, 0.61, 0))
+		q.until(func() -> bool: return q.s.pos.z < -7.5, 100, F, S)
+		q.step(F, S | C)
+		check(q.s.mode == M.SLIDE, "scivola verso il bordo")
+		q.until(func() -> bool: return q.s.mode == M.AIR, 60, F, S)
+		q.step(F, S | C)
+		q.until(q.grounded, 60, F, S | (C if held else 0))
+		check(q.s.slide_cooldown > 0, "attesa in corso")
+		for i in 60:
+			q.step(F, S | (C if held else 0))
+			if not check(q.s.mode == M.GROUND and q.s.crouched == held, "in attesa: nessuna scivolata (tenuto: %s, passo %d)" % [held, i]):
+				break
+	# Pressione a terra durante l'attesa, tenuta: resta accovacciamento.
+	var w := SimRig.new()
+	w.run(30, F, S)
+	w.step(F, S | C)
+	w.until(w.grounded, 60, F, S)
+	w.run(15, F, S)
+	for i in 60:
+		w.step(F, S | C)
+		if not check(w.s.mode == M.GROUND and w.s.crouched, "premuto in attesa: accovacciati"):
+			break
+
+
+## Salto e scivolata prenotati insieme: vince il salto.
+func test_r4_vince_il_salto() -> void:
+	var r := SimRig.new()
+	r.s.fuel = 0.0
+	_sprint_jump(r)
+	r.s.fuel = 0.0
+	r.until(func() -> bool: return r.s.vel.y < -6.0, 60, F, S)
+	r.step(F, S | C | J)
+	r.until(r.grounded, 20, F, S | C)
+	r.step(F, S | C)
+	check(r.s.mode == M.AIR and r.s.vel.y > 6.0, "salta")
+	near(r.s.horizontal_speed(), 7.5, 0.05, "velocità conservata")
+
+
+func test_r4_ostacolo_bordo_e_passaggio() -> void:
+	var r := SimRig.new([ArenaData.box("w", Vector3(-5, 0, -11), Vector3(5, 4, -10))])
+	r.until(func() -> bool: return r.s.pos.z < -7.5, 100, F, S)
+	r.step(F, S | C)
+	var n := 0
+	while r.s.mode == M.SLIDE and n < 60:
+		r.step(F, S)
+		n += 1
+	check(n < 20 and r.s.pos.z > -9.7, "contro un ostacolo finisce subito (%d passi)" % n)
+	check(r.s.slide_cooldown == 30, "l'attesa parte da lì (%d)" % r.s.slide_cooldown)
+	# Il tocco lascia abbassati finché manca spazio, poi lo sprint riprende da solo.
+	var t := SimRig.new([ArenaData.box("t", Vector3(-3, 1.2, -24), Vector3(3, 2.2, -10))])
+	t.until(func() -> bool: return t.s.pos.z < -9.0, 200, F, S)
+	t.step(F, S | C)
+	for i in 400:
+		t.step(F, S)
+		if not check(not t.inside_geometry(), "nessuna compenetrazione"):
+			break
+		if t.s.pos.z > -24.3 and t.s.pos.z < -9.8 and not check(t.s.crouched, "abbassati sotto il passaggio (z=%.2f)" % t.s.pos.z):
+			break
+	check(t.s.sprinting and t.s.pos.z < -25.0, "uscito, di nuovo in sprint")
+
+
+## Salti e scivolate concatenati: mai oltre 12 m/s, ogni scivolata riparte da 10.
+func test_r4_catena_nei_limiti() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 44
+	var top := 0.0
+	var slides := 0
+	var high := 0.0
+	for k in 60:
+		var r := SimRig.new()
+		r.run(30, F, S)
+		var wait := rng.randi_range(0, 50)
+		var was: PlayerState.Mode = r.s.mode
+		for i in 900:
+			var b := S
+			if r.s.mode == M.SLIDE:
+				b |= J if r.s.slide_ticks > wait else 0
+			elif r.s.mode == M.GROUND:
+				b |= [J, C, 0][rng.randi() % 3]
+			else:
+				b |= C if rng.randf() < 0.1 else 0
+			r.step(Vector2(rng.randf_range(-0.7, 0.7), 1), b)
+			if r.s.mode == M.SLIDE and was != M.SLIDE:
+				slides += 1
+				if not check(r.s.horizontal_speed() <= 10.0, "partenza a %.2f m/s" % r.s.horizontal_speed()):
+					break
+			was = r.s.mode
+			top = maxf(top, r.s.horizontal_speed())
+		high = maxf(high, r.max_y)
+	check(top <= 12.0001 and slides > 300, "massima %.2f m/s in %d scivolate" % [top, slides])
+	check(high < 1.3, "senza jetpack nessuna quota in più (%.2f m)" % high)
+	note("%d scivolate concatenate, massima %.2f m/s" % [slides, top])
+
+
+## Il nuovo stato viaggia per intero e viene confrontato.
+func test_r4_stato_completo() -> void:
+	var s := PlayerState.new()
+	for change: Callable in [func(q: PlayerState) -> void: q.slide_held = true, func(q: PlayerState) -> void: q.sprint_flight = true,
+			func(q: PlayerState) -> void: q.slide_buffer = 46, func(q: PlayerState) -> void: q.land_grace = 7]:
+		var q := s.copy()
+		change.call(q)
+		check(not q.nearly_equals(s), "differenza vista")
+		check(q.copy().nearly_equals(q), "copiato")
+		var buf := PackedByteArray()
+		buf.resize(PlayerState.BYTES + 10)
+		q.write(buf, 10)
+		check(PlayerState.read(buf, 10).nearly_equals(q), "serializzato")
+	for key: StringName in [&"slide_buffer_time", &"slide_land_time"]:
+		check(key in GameConfig.SYNCED, "%s imposto dal server" % key)
+
+
 func _jet_height(ignite_at_vy: float) -> float:
 	var r := SimRig.new()
 	var y0 := r.s.pos.y

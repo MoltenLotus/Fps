@@ -29,6 +29,10 @@ func step(s: PlayerState, cmd: PlayerCmd) -> void:
 	s.jump_buffer = maxi(s.jump_buffer - 1, 0)
 	s.wall_coyote = maxi(s.wall_coyote - 1, 0)
 	s.slide_cooldown = maxi(s.slide_cooldown - 1, 0)
+	s.slide_buffer = maxi(s.slide_buffer - 1, 0)
+	s.land_grace = maxi(s.land_grace - 1, 0)
+	if cmd.buttons & PlayerCmd.CROUCH == 0:
+		s.slide_held = false
 
 	var move := cmd.move()
 	var yaw := cmd.yaw_rad()
@@ -42,12 +46,16 @@ func step(s: PlayerState, cmd: PlayerCmd) -> void:
 		else:
 			_ground_step(s, cmd, pressed, move, wish)
 			return
-	elif s.mode == PlayerState.Mode.WALL:
+	# Da qui si è in volo o sul muro: la pressione si prenota per l'atterraggio.
+	if pressed & PlayerCmd.CROUCH:
+		s.slide_held = true
+		s.slide_buffer = GameConfig.ticks(cfg.slide_buffer_time) + 1
+	if s.mode == PlayerState.Mode.WALL:
 		if jump_pressed:
 			_wall_jump(s)
 			jump_pressed = false
 		else:
-			_wall_step(s, move, wish)
+			_wall_step(s, cmd, move, wish)
 			return
 	_air_step(s, cmd, jump_pressed, move, wish)
 
@@ -61,23 +69,22 @@ func _ground_step(s: PlayerState, cmd: PlayerCmd, pressed: int, move: Vector2, w
 	else:
 		s.fuel = minf(s.fuel + DT / cfg.jet_recharge_time, 1.0)
 
-	if s.mode == PlayerState.Mode.GROUND and pressed & PlayerCmd.CROUCH and s.sprinting \
-			and s.slide_cooldown == 0 and s.horizontal_speed() >= cfg.slide_min_speed:
+	if s.mode == PlayerState.Mode.GROUND and _wants_slide(s, pressed):
 		s.mode = PlayerState.Mode.SLIDE
 		s.slide_ticks = 0
 		s.crouched = true
 		s.sprinting = false
+		s.land_grace = 0
+	# Una prenotazione vale solo per il primo passo a terra: usata o no, finisce qui.
+	s.slide_held = false
+	s.slide_buffer = 0
 
 	if s.mode == PlayerState.Mode.SLIDE:
-		if not crouch_held and _has_headroom(s):
-			_end_slide(s)
-		else:
-			_slide_step(s)
-			return
+		_slide_step(s, cmd, move)
+		return
 
 	_update_crouch(s, crouch_held)
-	var angle_ok := move.y > 0.0 and absf(move.x) <= move.y * tan(deg_to_rad(cfg.sprint_angle_deg)) + 0.01
-	s.sprinting = cmd.buttons & PlayerCmd.SPRINT != 0 and angle_ok and not s.crouched
+	s.sprinting = _wants_sprint(s, cmd, move)
 	var speed := cfg.run_speed
 	if s.crouched:
 		speed = cfg.crouch_speed
@@ -93,7 +100,25 @@ func _ground_step(s: PlayerState, cmd: PlayerCmd, pressed: int, move: Vector2, w
 	_after_ground_move(s)
 
 
-func _slide_step(s: PlayerState) -> void:
+## Sprint richiesto e possibile: comando attivo, in avanti, in piedi.
+func _wants_sprint(s: PlayerState, cmd: PlayerCmd, move: Vector2) -> bool:
+	var angle_ok := move.y > 0.0 and absf(move.x) <= move.y * tan(deg_to_rad(cfg.sprint_angle_deg)) + 0.01
+	return cmd.buttons & PlayerCmd.SPRINT != 0 and angle_ok and not s.crouched
+
+
+## A terra la scivolata parte per una pressione in sprint, oppure per una pressione in volo o
+## subito dopo l'atterraggio, se si è atterrati abbastanza veloci da un volo partito in sprint.
+func _wants_slide(s: PlayerState, pressed: int) -> bool:
+	if s.slide_cooldown > 0:
+		return false
+	var now := pressed & PlayerCmd.CROUCH != 0
+	if s.land_grace > 0 and (now or s.slide_held or s.slide_buffer > 0):
+		return s.horizontal_speed() > 0.1 # Fermati da un ostacolo non c'è direzione in cui scivolare.
+	return now and s.sprinting and s.horizontal_speed() >= cfg.slide_min_speed
+
+
+## Non dipende dal tasto: un tocco basta per la scivolata intera.
+func _slide_step(s: PlayerState, cmd: PlayerCmd, move: Vector2) -> void:
 	var total := GameConfig.ticks(cfg.slide_time)
 	var drop := (cfg.slide_start_speed - cfg.slide_end_speed) / total
 	var v0 := cfg.slide_start_speed - drop * s.slide_ticks
@@ -105,6 +130,8 @@ func _slide_step(s: PlayerState) -> void:
 	_after_ground_move(s)
 	if s.mode == PlayerState.Mode.SLIDE and (blocked or s.slide_ticks >= total):
 		_end_slide(s)
+		_update_crouch(s, cmd.buttons & PlayerCmd.CROUCH != 0)
+		s.sprinting = _wants_sprint(s, cmd, move)
 
 
 func _end_slide(s: PlayerState) -> void:
@@ -122,6 +149,9 @@ func _after_ground_move(s: PlayerState) -> void:
 
 
 func _leave_ground(s: PlayerState) -> void:
+	if s.mode != PlayerState.Mode.AIR: # In aria ci si passa con il salto poco dopo un bordo.
+		s.sprint_flight = s.sprinting or s.mode == PlayerState.Mode.SLIDE
+	s.land_grace = 0
 	if s.mode == PlayerState.Mode.SLIDE:
 		_end_slide(s)
 	s.mode = PlayerState.Mode.AIR
@@ -136,8 +166,12 @@ func _jump(s: PlayerState) -> void:
 	s.jump_buffer = 0
 
 
-func _land(s: PlayerState) -> void:
+func _land(s: PlayerState, cmd: PlayerCmd, move: Vector2) -> void:
 	s.mode = PlayerState.Mode.GROUND
+	s.sprinting = _wants_sprint(s, cmd, move)
+	if s.sprint_flight and s.horizontal_speed() >= cfg.slide_min_speed:
+		s.land_grace = GameConfig.ticks(cfg.slide_land_time) + 1
+	s.sprint_flight = false
 	s.vel.y = 0.0
 	s.jet_on = false
 	s.wall_runs = 0
@@ -165,7 +199,8 @@ func _air_step(s: PlayerState, cmd: PlayerCmd, jump_pressed: bool, move: Vector2
 		s.jet_on = false
 		s.jet_prepaid = 0
 	if s.crouched:
-		_update_crouch(s, cmd.buttons & PlayerCmd.CROUCH != 0)
+		# Una pressione in volo non cambia il corpo: vale solo il tasto tenuto dallo stacco.
+		_update_crouch(s, cmd.buttons & PlayerCmd.CROUCH != 0 and not s.slide_held)
 
 	var h := Vector3(s.vel.x, 0, s.vel.z)
 	var h1 := _air_control(s, h, wish)
@@ -178,10 +213,10 @@ func _air_step(s: PlayerState, cmd: PlayerCmd, jump_pressed: bool, move: Vector2
 		_limit_fall(s, start)
 		if s.pos.distance_squared_to(start) < 4e-6 and _is_wedged(s):
 			s.vel = Vector3.ZERO
-			_land(s) # Incastrato in una fessura: lo si considera appoggiato.
+			_land(s, cmd, move) # Incastrato in una fessura: lo si considera appoggiato.
 			return
 	if (landed or s.vel.y <= 0.0) and _snap_to_ground(s, AIR_GROUND_PROBE):
-		_land(s)
+		_land(s, cmd, move)
 		return
 	_try_attach_wall(s, move)
 
@@ -284,6 +319,7 @@ func _try_attach_wall(s: PlayerState, move: Vector2) -> void:
 	s.last_wall_n = best_n
 	s.last_wall_d = best_d
 	s.wall_runs += 1
+	s.sprint_flight = true
 	s.wall_ticks = 0
 	s.jet_on = false
 	s.jump_buffer = 0
@@ -307,10 +343,10 @@ func _wall_contact(s: PlayerState, dir: Vector3) -> Dictionary:
 	return {"n": nh, "d": nh.dot(hit.position), "travel": travel}
 
 
-func _wall_step(s: PlayerState, move: Vector2, wish: Vector3) -> void:
+func _wall_step(s: PlayerState, cmd: PlayerCmd, move: Vector2, wish: Vector3) -> void:
 	if move.y <= 0.1:
 		_leave_wall(s)
-		_air_step(s, PlayerCmd.new(), false, move, wish)
+		_air_step(s, cmd, false, move, wish)
 		return
 	var h := Vector3(s.vel.x, 0, s.vel.z)
 	var vy0 := s.vel.y
@@ -319,7 +355,7 @@ func _wall_step(s: PlayerState, move: Vector2, wish: Vector3) -> void:
 		s.vel.y -= cfg.wall_slip_accel * DT
 	_move(s, h * DT + Vector3(0, (vy0 + s.vel.y) * 0.5 * DT, 0), false)
 	if s.vel.y <= 0.0 and _snap_to_ground(s, AIR_GROUND_PROBE):
-		_land(s)
+		_land(s, cmd, move)
 		return
 	var h1 := Vector3(s.vel.x, 0, s.vel.z)
 	var deflected := h1.length() < cfg.wall_min_speed or h1.normalized().dot(h.normalized()) < 0.99

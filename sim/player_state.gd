@@ -4,7 +4,7 @@ extends RefCounted
 
 enum Mode { GROUND, AIR, SLIDE, WALL }
 
-const BYTES := 73
+const BYTES := 75
 
 var pos := Vector3.ZERO ## Piedi
 var vel := Vector3.ZERO
@@ -19,6 +19,8 @@ var crouched := false
 var jet_on := false
 var sprinting := false
 var prev_buttons := 0
+var slide_held := false ## "Abbassati" premuto in volo e mai rilasciato: scivolata prenotata.
+var sprint_flight := false ## Volo partito in sprint o in scivolata, o passato per un muro.
 
 # Contatori in passi di simulazione.
 var coyote := 0
@@ -31,6 +33,8 @@ var wall_coyote := 0
 var wall_runs := 0
 var teleports := 0
 var jet_prepaid := 0 ## Passi di spinta già pagati dal costo di accensione.
+var slide_buffer := 0 ## Per quanto vale ancora un tocco di "abbassati" fatto in volo.
+var land_grace := 0 ## Atterraggio adatto a scivolare: per quanto vale ancora una pressione.
 
 
 func copy() -> PlayerState:
@@ -62,6 +66,10 @@ func assign(o: PlayerState) -> void:
 	wall_runs = o.wall_runs
 	teleports = o.teleports
 	jet_prepaid = o.jet_prepaid
+	slide_held = o.slide_held
+	sprint_flight = o.sprint_flight
+	slide_buffer = o.slide_buffer
+	land_grace = o.land_grace
 
 
 func horizontal_speed() -> float:
@@ -89,6 +97,8 @@ func nearly_equals(o: PlayerState) -> bool:
 			and slide_cooldown == o.slide_cooldown and wall_ticks == o.wall_ticks \
 			and wall_coyote == o.wall_coyote and wall_runs == o.wall_runs \
 			and teleports == o.teleports and jet_prepaid == o.jet_prepaid \
+			and slide_held == o.slide_held and sprint_flight == o.sprint_flight \
+			and slide_buffer == o.slide_buffer and land_grace == o.land_grace \
 			and pos.distance_squared_to(o.pos) < 1e-8 and vel.distance_squared_to(o.vel) < 1e-6 \
 			and absf(fuel - o.fuel) < 1e-4 and absf(takeoff_speed - o.takeoff_speed) < 1e-3 \
 			and last_wall_n.distance_squared_to(o.last_wall_n) < 1e-6 \
@@ -100,10 +110,10 @@ func write(buf: PackedByteArray, at: int) -> void:
 			last_wall_n.x, last_wall_n.y, last_wall_n.z, last_wall_d, wall_n.x, wall_n.y, wall_n.z]
 	for i in 15:
 		buf.encode_float(at + i * 4, f[i])
-	var b := [mode, int(crouched) | int(jet_on) << 1 | int(sprinting) << 2, prev_buttons, coyote,
+	var b := [mode, int(crouched) | int(jet_on) << 1 | int(sprinting) << 2 | int(slide_held) << 3 | int(sprint_flight) << 4, prev_buttons, coyote,
 			jump_buffer, recharge_wait, slide_ticks, slide_cooldown, wall_ticks, wall_coyote,
-			wall_runs, teleports, jet_prepaid]
-	for i in 13:
+			wall_runs, teleports, jet_prepaid, slide_buffer, land_grace]
+	for i in 15:
 		buf.encode_u8(at + 60 + i, b[i])
 
 
@@ -130,6 +140,8 @@ static func read(buf: PackedByteArray, at: int) -> PlayerState:
 	s.crouched = flags & 1 != 0
 	s.jet_on = flags & 2 != 0
 	s.sprinting = flags & 4 != 0
+	s.slide_held = flags & 8 != 0
+	s.sprint_flight = flags & 16 != 0
 	s.prev_buttons = buf.decode_u8(at + 62)
 	s.coyote = buf.decode_u8(at + 63)
 	s.jump_buffer = buf.decode_u8(at + 64)
@@ -141,4 +153,6 @@ static func read(buf: PackedByteArray, at: int) -> PlayerState:
 	s.wall_runs = buf.decode_u8(at + 70)
 	s.teleports = buf.decode_u8(at + 71)
 	s.jet_prepaid = buf.decode_u8(at + 72)
+	s.slide_buffer = buf.decode_u8(at + 73)
+	s.land_grace = buf.decode_u8(at + 74)
 	return s

@@ -11,6 +11,7 @@ var settings: Settings
 var enabled := false ## Falso in menu e pausa: comandi neutri.
 var yaw := 0.0
 var pitch := 0.0
+var sliding := false ## Il giocatore sta scivolando: L3 può solo accendere lo sprint.
 
 var _keys := {} ## azione -> true
 var _tapped := 0 ## Pulsanti premuti e rilasciati tra due passi: non vanno persi.
@@ -66,7 +67,7 @@ func _input(event: InputEvent) -> void:
 		var pad := _pad(event.device)
 		if event.button_index == JOY_BUTTON_LEFT_STICK:
 			if event.pressed and enabled:
-				_pad_sprint = not _pad_sprint
+				_pad_sprint = sliding or not _pad_sprint
 		elif PAD_BUTTONS.has(event.button_index):
 			var action: String = PAD_BUTTONS[event.button_index]
 			if event.pressed:
@@ -157,8 +158,9 @@ func sample() -> PlayerCmd:
 	_tapped = _repressed
 	_repressed = 0
 	_last = buttons
-	# Lo sprint del pad è un interruttore: si spegne da fermi, indietreggiando o abbassandosi.
-	if move.y <= 0.0 or buttons & PlayerCmd.CROUCH:
+	# Lo sprint del pad è un interruttore: si spegne da fermi o indietreggiando. Abbassarsi lo
+	# sospende soltanto, e se ne occupa la simulazione.
+	if move.y <= 0.0:
 		_pad_sprint = false
 	if _keys.has("sprint") or _pad_sprint:
 		buttons |= PlayerCmd.SPRINT

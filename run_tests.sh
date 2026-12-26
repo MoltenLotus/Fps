@@ -10,7 +10,7 @@ cd "$(dirname "$0")"
 GODOT="${GODOT:-$([ -x "$HOME/tools/godot" ] && echo "$HOME/tools/godot" || { [ -x /home/user/tools/godot ] && echo /home/user/tools/godot; } || command -v godot || true)}"
 [ -n "$GODOT" ] || { echo "Godot non trovato: imposta la variabile GODOT."; exit 1; }
 
-RAPIDE=(movimento arena comandi interfaccia rete processi prestazioni)
+RAPIDE=(movimento scivolata arena comandi interfaccia rete processi prestazioni)
 LUNGHE=(qualita resistenza)
 case "${1:-tutte}" in
   tutte) gruppi=("${RAPIDE[*]}" "${LUNGHE[*]}") ;;

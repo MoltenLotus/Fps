@@ -59,7 +59,9 @@ func next(s: PlayerState) -> PlayerCmd:
 		1: b |= PlayerCmd.JUMP if _action_left % 25 == 10 else 0
 		2, 3: b |= PlayerCmd.JUMP if _action_left % 40 in [39, 38] or _action_left % 40 < 24 and _action_left % 40 > 4 else 0
 		4: b |= PlayerCmd.CROUCH if _action_left < 45 else 0
-		5: b |= PlayerCmd.JUMP if _action_left % 30 == 15 else 0
+		5: # Salto e, in volo, tocco di "abbassati": scivolata all'atterraggio.
+			b |= PlayerCmd.JUMP if _action_left % 30 == 15 else 0
+			b |= PlayerCmd.CROUCH if _action_left % 30 in [3, 4] else 0
 		6: move = Vector2(rng.randf_range(-1, 1), -0.5) if _action_left < 10 else move
 	if s.mode == PlayerState.Mode.WALL:
 		b = PlayerCmd.SPRINT | (PlayerCmd.JUMP if s.wall_ticks > 30 + (_leg_ticks % 40) else 0)

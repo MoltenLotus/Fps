@@ -129,9 +129,12 @@ func test_vuoto_senza_muro() -> void:
 	var rig := SimRig.arena(Vector3(-28, 4.01, -15.5))
 	var rng := RandomNumberGenerator.new()
 	var top := -INF
+	var top_hop := -INF
 	var tries := 0
 	# Un giro parte dalla sequenza migliore trovata finora, gli altri da zero.
-	for start: Array in [[-19.6457, 4, 0.2842, 12, 10, 5], [], []]:
+	# In metà dei giri la rincorsa comprende un salto con scivolata all'atterraggio.
+	for start: Array in [[-19.6457, 4, 0.2842, 12, 10, 5], [], [], [-19.6457, 4, 0.0, 12, 10, 5, -25.5], [], []]:
+		var hop := tries >= 4500
 		rng.seed = tries + 3
 		var best_p := start
 		var best := _gap_reach(rig, start) if start else -INF
@@ -139,27 +142,43 @@ func test_vuoto_senza_muro() -> void:
 			var p: Array
 			if start.is_empty() and k < 600:
 				p = [rng.randf_range(-22, -19.7), rng.randi_range(0, 6), rng.randf_range(0.0, 3.0), rng.randi_range(4, 60), rng.randi_range(1, 60), rng.randi_range(1, 25)]
+				if hop:
+					p.append(rng.randf_range(-28.5, -24.0))
 			else:
 				p = [clampf(best_p[0] + rng.randfn() * 0.1, -22, -19.6), clampi(best_p[1] + rng.randi_range(-1, 1), 0, 6),
 						maxf(best_p[2] + rng.randfn() * 0.2, 0.0), clampi(best_p[3] + rng.randi_range(-3, 3), 3, 80),
 						clampi(best_p[4] + rng.randi_range(-2, 2), 1, 60), clampi(best_p[5] + rng.randi_range(-2, 2), 1, 40)]
+				if hop:
+					p.append(clampf(best_p[6] + rng.randfn() * 0.1, -28.5, -24.0))
 			var x := _gap_reach(rig, p)
 			tries += 1
 			if x > best:
 				best = x
 				best_p = p
-		top = maxf(top, best)
+		if hop:
+			top_hop = maxf(top_hop, best)
+		else:
+			top = maxf(top, best)
 	between(top + 20.0, 26.5, 27.0, "metri dal bordo senza muro")
-	note("senza muro: massimo %.2f m dei 28 in %d tentativi" % [top + 20.0, tries])
+	between(top_hop + 20.0, 26.0, 27.0, "metri dal bordo con scivolata all'atterraggio")
+	note("senza muro: massimo %.2f m dei 28, %.2f m con scivolata all'atterraggio, in %d tentativi" % [top + 20.0, top_hop + 20.0, tries])
 
 
 ## Punto più lontano raggiunto a quota di piattaforma. `p`: stacco, ritardo del salto,
-## lunghezza della scivolata (0 = nessuna), prima accensione, passi acceso, passi spento.
+## lunghezza della scivolata (0 = nessuna), prima accensione, passi acceso, passi spento
+## e, facoltativo, punto del salto di rincorsa che finisce in scivolata.
 func _gap_reach(rig: SimRig, p: Array) -> float:
 	rig.place(Vector3(-29.5, 4.01, -15.5))
 	rig.face(Vector3.RIGHT)
 	var b := S
-	if p[2] > 0.05:
+	if p.size() > 6:
+		rig.until(func() -> bool: return rig.s.pos.x > p[6], 200, F, S)
+		rig.step(F, S | J)
+		rig.run(5, F, S | C)
+		rig.until(func() -> bool: return rig.s.mode == M.SLIDE, 60, F, S)
+		if rig.s.mode != M.SLIDE:
+			return -INF
+	elif p[2] > 0.05:
 		rig.until(func() -> bool: return rig.s.pos.x > p[0] - p[2], 200, F, S)
 		b = S | C
 	rig.until(func() -> bool: return rig.s.pos.x > p[0], 200, F, b)
