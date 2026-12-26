@@ -40,7 +40,7 @@ static func run(suite: TestSuite, secs: float, rtt: float, jitter: float, loss: 
 			if same != null:
 				s.server_diff = same[0].distance_to(Vector3(s.pos[0], s.pos[1], s.pos[2]))
 				s.fuel_diff = absf(same[1] - s.fuel)
-	out.stuck = _stuck_windows(raw, secs)
+	out.stuck = blocked(raw, secs)
 	for k in 4:
 		raw = FileAccess.get_file_as_bytes("%s/c%d.bin" % [p.dir, k]).to_float32_array()
 		for i in range(0, raw.size() - 4, 5):
@@ -53,20 +53,41 @@ static func run(suite: TestSuite, secs: float, rtt: float, jitter: float, loss: 
 	return out
 
 
-## Finestre di 10 s in cui un giocatore è rimasto quasi fermo: indizio di stato bloccato.
-static func _stuck_windows(raw: PackedFloat32Array, secs: float) -> int:
-	var boxes := {}
-	var first := {}
+## Giocatori bloccati nella traccia del server (7 numeri per riga), una descrizione per caso.
+## Chi si muove in poco spazio non è bloccato: contano la strada percorsa e la capacità di
+## uscire. Bloccato vuol dire una di queste due cose, in orizzontale (saltare sul posto non vale):
+## - in 10 s la strada, a spostamenti di almeno 0,5 m, non arriva a 1 m: fermo o tremolante;
+## - per 30 s non si allontana mai di 3 m da dov'era: si agita, ma non riesce a uscire.
+## Il giocatore simulato cambia meta di continuo: contro un ostacolo ne è sempre uscito entro 15 s.
+static func blocked(raw: PackedFloat32Array, secs: float) -> Array[String]:
+	const STEP := 0.5
+	var tracks := {}
 	for i in range(0, raw.size() - 6, 7):
-		var id := int(raw[i + 1])
-		var start: float = first.get_or_add(id, raw[i])
-		var w := int((raw[i] - start) / 600.0)
-		if (w + 1) * 10 > secs:
-			continue
-		var pos := Vector3(raw[i + 2], raw[i + 3], raw[i + 4])
-		var key := Vector2i(id, w)
-		boxes[key] = boxes[key].expand(pos) if boxes.has(key) else AABB(pos, Vector3.ZERO)
-	var stuck := 0
-	for key: Vector2i in boxes:
-		stuck += int(boxes[key].size.length() < 3.0)
-	return stuck
+		var track: PackedVector2Array = tracks.get(int(raw[i + 1]), PackedVector2Array())
+		if track.size() < secs * 60:
+			track.append(Vector2(raw[i + 2], raw[i + 4]))
+		tracks[int(raw[i + 1])] = track
+	var out: Array[String] = []
+	for id: int in tracks:
+		var track: PackedVector2Array = tracks[id]
+		var walked := PackedFloat32Array() # Strada fino a ogni passo: il tremolio non la allunga.
+		var mark := track[0]
+		var total := 0.0
+		for p in track:
+			if p.distance_to(mark) >= STEP:
+				total += p.distance_to(mark)
+				mark = p
+			walked.append(total)
+		for from in range(0, track.size() - 600 + 1, 60):
+			var way := walked[from + 599] - walked[from]
+			if way < 1.0:
+				out.append("giocatore %d fermo da %d s in %s: %.1f m in 10 s" % [id, from / 60, track[from], way])
+				break
+		for from in range(0, track.size() - 1800 + 1, 60):
+			var to := from
+			while to < from + 1800 and track[to].distance_to(track[from]) < 3.0:
+				to += 1
+			if to == from + 1800:
+				out.append("giocatore %d non esce da %s: da %d s, per 30 s" % [id, track[from], from / 60])
+				break
+	return out
