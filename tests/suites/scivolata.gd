@@ -227,34 +227,160 @@ func _reach(r: SlideRig, mode: PlayerState.Mode) -> void:
 	check(r.state().mode == mode, "stato %d raggiunto" % mode)
 
 
-## Levetta non più in avanti, in ogni stato e anche per meno di un passo: lo sprint finisce
-## e tornando avanti non riparte finché non si ripreme L3.
+func _stick(r: SlideRig, v: Vector2) -> void:
+	r.axis(JOY_AXIS_LEFT_X, v.x)
+	r.axis(JOY_AXIS_LEFT_Y, v.y)
+
+
+func _l3(r: SlideRig) -> void:
+	r.button(JOY_BUTTON_LEFT_STICK, true)
+	r.button(JOY_BUTTON_LEFT_STICK, false)
+
+
+## Levetta tutta inclinata, a `deg` gradi dall'avanti: positivi a destra.
+func _tilt(deg: float) -> Vector2:
+	return Vector2(sin(deg_to_rad(deg)), -cos(deg_to_rad(deg)))
+
+
+func _sprint_asked(r: SlideRig) -> bool:
+	return r.app.session.client._pending[-1].buttons & PlayerCmd.SPRINT != 0
+
+
+## Di nuovo avanti senza L3: velocità normale a ogni passo, poi L3 riaccende.
+func _check_ended(r: SlideRig, what: String) -> void:
+	_stick(r, Vector2(0, -1))
+	for i in 150:
+		r.run(1)
+		if not check(not _sprint_asked(r) and not r.state().sprinting, "%s: sprint ripartito al passo %d" % [what, i]):
+			break
+	check(r.state().mode == M.GROUND, what + ": a terra")
+	near(r.state().horizontal_speed(), 5.0, 0.1, what + ": velocità normale")
+	r.sprint()
+	r.run(12)
+	check(r.state().sprinting and r.state().horizontal_speed() > 7.4, what + ": L3 lo riaccende")
+	r.release()
+
+
+## Levetta non in avanti per più di 0,25 s (15 passi), oppure indietro anche per meno di un
+## passo, in ogni stato: lo sprint finisce e non riparte finché non si ripreme L3.
 func test_sprint_finisce_con_la_levetta() -> void:
 	var r := SlideRig.new(tree)
 	for mode: PlayerState.Mode in [M.GROUND, M.AIR, M.WALL, M.SLIDE]:
-		for stick: Vector2 in [Vector2.ZERO, Vector2(1, 0), Vector2(-1, -0.05), Vector2(0, 1), Vector2(0.7, 0.7)]:
-			for ticks: int in [0, 1, 10]:
+		for case: Array in [[Vector2.ZERO, [16, 24]], [_tilt(75), [16, 24]], [_tilt(-90), [16, 24]], [_tilt(93), [16, 24]],
+				[Vector2(0, 1), [0, 1, 10]], [Vector2(0.7, 0.7), [0, 1, 10]]]:
+			for ticks: int in case[1]:
+				_reach(r, mode)
+				_stick(r, case[0])
+				r.run(ticks)
+				_check_ended(r, "stato %d, levetta %s per %d passi" % [mode, case[0], ticks])
+	await r.close()
+
+
+## Curva stretta o incertezza fino a 0,25 s, in ogni stato: lo sprint riprende da solo, e
+## intanto la velocità a terra scende a quella normale.
+func test_curva_stretta_non_annulla() -> void:
+	var r := SlideRig.new(tree)
+	for mode: PlayerState.Mode in [M.GROUND, M.AIR, M.WALL, M.SLIDE]:
+		for stick: Vector2 in [_tilt(75), _tilt(-82), _tilt(90), _tilt(-93), Vector2.ZERO]:
+			for ticks: int in [0, 1, 12, 15]:
 				var what := "stato %d, levetta %s per %d passi" % [mode, stick, ticks]
 				_reach(r, mode)
-				r.axis(JOY_AXIS_LEFT_X, stick.x)
-				r.axis(JOY_AXIS_LEFT_Y, stick.y)
+				_stick(r, stick)
 				r.run(ticks)
-				# A levetta non in avanti L3 non ha effetto.
-				r.button(JOY_BUTTON_LEFT_STICK, true)
-				r.button(JOY_BUTTON_LEFT_STICK, false)
-				r.run(mini(ticks, 1))
-				r.axis(JOY_AXIS_LEFT_X, 0.0)
-				r.forward(true)
+				if mode == M.GROUND and ticks >= 12:
+					check(not r.state().sprinting and r.state().horizontal_speed() <= 5.01, what + ": intanto velocità normale")
+				_stick(r, Vector2(0, -1))
 				for i in 150:
 					r.run(1)
-					if not check(r.app.session.client._pending[-1].buttons & PlayerCmd.SPRINT == 0 and not r.state().sprinting, "%s: sprint ripartito al passo %d" % [what, i]):
+					if not check(_sprint_asked(r), "%s: sprint perso al passo %d" % [what, i]):
 						break
-				check(r.state().mode == M.GROUND, what + ": a terra")
-				near(r.state().horizontal_speed(), 5.0, 0.1, what + ": velocità normale")
-				r.sprint()
-				r.run(12)
-				check(r.state().sprinting and r.state().horizontal_speed() > 7.4, what + ": L3 lo riaccende")
+				check(r.state().sprinting and r.state().horizontal_speed() > 7.4, what + ": riprende da solo")
 				r.release()
+	# Due incertezze brevi non si sommano.
+	_reach(r, M.GROUND)
+	for i in 4:
+		_stick(r, _tilt(90))
+		r.run(12)
+		_stick(r, Vector2(0, -1))
+		r.run(1)
+	r.run(15)
+	check(r.state().sprinting, "curve ripetute")
+	# La raffica di L3 con la levetta di lato non prolunga l'attesa.
+	_stick(r, _tilt(90))
+	for i in 24:
+		_l3(r)
+		r.run(1)
+	check(not _sprint_asked(r), "L3 a raffica di lato: dopo 0,25 s spento")
+	r.release()
+	# Oltre i 45° ma ancora in avanti: velocità normale, sprint solo sospeso.
+	_reach(r, M.GROUND)
+	_stick(r, _tilt(60))
+	r.run(60)
+	check(not r.state().sprinting, "a 60° velocità normale")
+	_stick(r, Vector2(0, -1))
+	r.run(15)
+	check(r.state().sprinting, "a 60° resta attivo")
+	r.release()
+	await r.close()
+
+
+## L3 prima della levetta: vale fino a 0,25 s, anche con la levetta di lato.
+func test_l3_prima_della_levetta() -> void:
+	var r := SlideRig.new(tree)
+	for from: Vector2 in [Vector2.ZERO, _tilt(90), Vector2(0, 1)]:
+		for case: Array in [[0, true], [6, true], [15, true], [16, false], [24, false]]:
+			for mash: int in [1, 5]:
+				var what := "levetta da %s, L3 x%d, avanti dopo %d passi" % [from, mash, case[0]]
+				r.begin(true)
+				_stick(r, from)
+				r.run(30)
+				for i in mash:
+					_l3(r)
+				r.run(case[0])
+				check(not _sprint_asked(r), what + ": niente sprint prima di avanzare")
+				_stick(r, Vector2(0, -1))
+				r.run(30)
+				check(_sprint_asked(r) == case[1] and r.state().sprinting == case[1], what)
+				near(r.state().horizontal_speed(), 7.5 if case[1] else 5.0, 0.1, what + ": velocità")
+				r.release()
+	# Lo stesso L3 non vale una seconda volta, né dopo essere andati indietro, in pausa o scollegati.
+	for how: String in ["fermo", "indietro", "pausa", "scollegato"]:
+		r.begin(true)
+		_l3(r)
+		r.run(2)
+		match how:
+			"fermo":
+				_stick(r, Vector2(0, -1))
+				r.run(5)
+				_stick(r, Vector2.ZERO)
+				r.run(16)
+			"indietro":
+				_stick(r, Vector2(0, 1))
+				_stick(r, Vector2.ZERO)
+			"pausa":
+				r.app.player_input.enabled = false
+				r.app.player_input.resume()
+			"scollegato":
+				Input.joy_connection_changed.emit(0, false)
+		_stick(r, Vector2(0, -1))
+		r.run(20)
+		check(not _sprint_asked(r), "L3, poi %s, poi avanti: velocità normale" % how)
+		r.release()
+	await r.close()
+
+
+## In pausa e scollegando il pad lo sprint finisce subito, senza i 0,25 s.
+func test_sprint_finisce_subito() -> void:
+	var r := SlideRig.new(tree)
+	for how: String in ["pausa", "pausa di un passo", "scollegato"]:
+		_reach(r, M.GROUND)
+		if how == "scollegato":
+			Input.joy_connection_changed.emit(0, false)
+		else:
+			r.app.player_input.enabled = false
+			r.run(int(how == "pausa di un passo"))
+			r.app.player_input.resume()
+		_check_ended(r, how)
 	await r.close()
 
 
