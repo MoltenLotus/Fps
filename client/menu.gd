@@ -43,7 +43,13 @@ func show_main() -> void:
 	_button(box, "Entra", show_join)
 	_button(box, "Impostazioni", show_settings.bind(show_main))
 	_button(box, "Esci", func() -> void: app.quit_game())
+	_text(box, version_label(), Color(1, 1, 1, 0.45), 15).name = "Version"
 	_focus_first(box)
+
+
+## L'unica fonte del numero è project.godot.
+static func version_label() -> String:
+	return "Versione %s" % ProjectSettings.get_setting("application/config/version")
 
 
 func show_solo() -> void:

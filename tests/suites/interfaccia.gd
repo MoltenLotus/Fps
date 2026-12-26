@@ -52,6 +52,24 @@ func test_menu_solo_pad() -> void:
 
 
 ## La sola tastiera arriva a ogni voce di ogni schermata, in avanti e all'indietro.
+## Il numero di versione ha una sola fonte, project.godot, e si legge nella schermata iniziale.
+func test_versione_nel_menu() -> void:
+	var r := AppRig.new(tree)
+	await tree.process_frame
+	var version: String = ProjectSettings.get_setting("application/config/version")
+	check(version == "6", "versione del progetto: %s" % version)
+	check(ProjectSettings.get_setting("application/config/name") == "Progetto FPS", "titolo invariato")
+	var label: Label = r.app.menu.find_child("Version", true, false)
+	if check(label != null and label.is_visible_in_tree(), "etichetta nella schermata iniziale"):
+		check(label.text == "Versione 6", "testo: '%s'" % label.text)
+		var area := r.app.get_viewport().get_visible_rect()
+		check(area.encloses(label.get_global_rect()), "dentro lo schermo: %s" % label.get_global_rect())
+	r.app.menu.show_solo()
+	await tree.process_frame
+	check(r.app.menu.find_child("Version", true, false) == null, "solo nella schermata iniziale")
+	await r.close()
+
+
 func test_menu_tastiera() -> void:
 	var r := AppRig.new(tree)
 	r.app.settings.last_ip = ""
