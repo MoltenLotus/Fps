@@ -6,6 +6,8 @@ extends Control
 const ACCENT := Color("c9a35e")
 const PANEL := Color(0.05, 0.055, 0.065, 0.95)
 const DIFFICULTIES := ["facile", "normale", "difficile"]
+const ASSIST_LEVELS := ["Spenta", "Leggera", "Normale"]
+const CURVES := ["Standard", "Lineare", "Dinamica"]
 
 var app: App
 var screen := ""
@@ -44,6 +46,17 @@ func show_main() -> void:
 	_button(box, "Impostazioni", show_settings.bind(show_main))
 	_button(box, "Esci", func() -> void: app.quit_game())
 	_focus_first(box)
+	var corner := MarginContainer.new()
+	corner.size_flags_vertical = SIZE_SHRINK_END
+	corner.add_theme_constant_override("margin_left", 96)
+	corner.add_theme_constant_override("margin_bottom", 22)
+	_root.add_child(corner)
+	_text(corner, version_text(), Color(1, 1, 1, 0.75), 18).name = "Version"
+
+
+## La versione del progetto sta solo in project.godot, quella di rete solo in Protocol.
+static func version_text() -> String:
+	return "Versione %s (rete %d)" % [ProjectSettings.get_setting("application/config/version"), Protocol.VERSION]
 
 
 func show_solo() -> void:
@@ -133,29 +146,70 @@ func show_connecting(address: String) -> void:
 	_focus_first(box)
 
 
-func show_settings(back: Callable) -> void:
+func show_settings(back: Callable, from_controller := false) -> void:
 	var box := _open("settings", "IMPOSTAZIONI", "")
 	_back = func() -> void:
 		app.settings.save_file()
 		back.call()
 	var sens := [GameConfig.SENS_MIN, GameConfig.SENS_MAX, 0.1]
 	_slider(box, "Sensibilità mouse: %.1f", sens, app.settings.mouse_sens, func(v: float) -> void: app.settings.mouse_sens = v)
-	_slider(box, "Sensibilità pad: %.1f", sens, app.settings.pad_sens, func(v: float) -> void: app.settings.pad_sens = v)
 	_slider(box, "Volume: %.0f%%", [0, 100, 5], app.settings.volume * 100.0, func(v: float) -> void:
 		app.settings.volume = v / 100.0
 		app.settings.apply_volume())
-	var assist := _button(box, _assist_label(), func() -> void: app.settings.aim_assist = not app.settings.aim_assist)
-	assist.pressed.connect(func() -> void: assist.text = _assist_label())
+	var pad := _button(box, "Controller", show_controller.bind(back))
 	var fps := _button(box, _fps_label(), func() -> void: app.settings.show_fps = not app.settings.show_fps)
 	fps.pressed.connect(func() -> void: fps.text = _fps_label())
 	var bob := _button(box, _bob_label(), func() -> void: app.settings.sprint_bob = not app.settings.sprint_bob)
 	bob.pressed.connect(func() -> void: bob.text = _bob_label())
 	_button(box, "Indietro", _back)
-	_focus_first(box)
+	if from_controller:
+		pad.grab_focus()
+	else:
+		_focus_first(box)
 
 
-func _assist_label() -> String:
-	return "Aiuto alla mira (pad): %s" % ("acceso" if app.settings.aim_assist else "spento")
+## Voci del pad, con le levette dal vivo accanto. `back` è dove porta Indietro da Impostazioni.
+func show_controller(back: Callable, reset := false) -> void:
+	var s := app.settings
+	var box := _open("controller", "CONTROLLER", "", 600)
+	_back = func() -> void:
+		s.save_file()
+		show_settings(back, true)
+	var sens := [GameConfig.SENS_MIN, GameConfig.SENS_MAX, 0.1]
+	var zone := [GameConfig.STICK_DEADZONE_MIN, GameConfig.STICK_DEADZONE_MAX, 0.01]
+	_choice(box, "Mira assistita", ASSIST_LEVELS, s.aim_assist, func(i: int) -> void: s.aim_assist = i as AimAssist.Level)
+	_slider(box, "Sensibilità orizzontale: %.1f", sens, s.pad_sens_x, func(v: float) -> void: s.pad_sens_x = v, 290)
+	_slider(box, "Sensibilità verticale: %.1f", sens, s.pad_sens_y, func(v: float) -> void: s.pad_sens_y = v, 290)
+	_slider(box, "Sensibilità in mira: %.2f", [GameConfig.PAD_AIM_SENS_MIN, GameConfig.PAD_AIM_SENS_MAX, 0.05], s.pad_sens_aim,
+			func(v: float) -> void: s.pad_sens_aim = v, 290)
+	_choice(box, "Curva di risposta", CURVES, s.pad_curve, func(i: int) -> void: s.pad_curve = i as Settings.Response)
+	_slider(box, "Zona morta sinistra: %.2f", zone, s.deadzone_left, func(v: float) -> void: s.deadzone_left = v, 290)
+	_slider(box, "Zona morta destra: %.2f", zone, s.deadzone_right, func(v: float) -> void: s.deadzone_right = v, 290)
+	var restore := _button(box, "Ripristina predefiniti", func() -> void:
+		s.reset_controller()
+		show_controller(back, true))
+	_button(box, "Indietro", _back)
+	var side := MarginContainer.new()
+	side.size_flags_horizontal = SIZE_SHRINK_END
+	side.size_flags_vertical = SIZE_SHRINK_CENTER
+	side.add_theme_constant_override("margin_right", 48)
+	_root.add_child(side)
+	var panel := PanelContainer.new()
+	side.add_child(panel)
+	panel.add_child(StickView.new(app.player_input, s))
+	for c: Control in box.find_children("*", "Control", true, false):
+		if c.focus_mode != FOCUS_NONE:
+			c.gui_input.connect(_ignore_sticks.bind(c))
+	if reset:
+		restore.grab_focus()
+	else:
+		_focus_first(box)
+
+
+## Qui le levette si provano: non devono spostare il fuoco né cambiare i valori.
+func _ignore_sticks(event: InputEvent, c: Control) -> void:
+	if event is InputEventJoypadMotion:
+		c.accept_event()
 
 
 func _fps_label() -> String:
@@ -209,7 +263,7 @@ func _clear() -> void:
 		_root = null
 
 
-func _open(name_: String, title: String, subtitle: String) -> VBoxContainer:
+func _open(name_: String, title: String, subtitle: String, width := 500.0) -> VBoxContainer:
 	_clear()
 	show()
 	screen = name_
@@ -228,7 +282,7 @@ func _open(name_: String, title: String, subtitle: String) -> VBoxContainer:
 	_root.add_child(side)
 	var panel := PanelContainer.new()
 	panel.size_flags_vertical = SIZE_SHRINK_CENTER
-	panel.custom_minimum_size.x = 500
+	panel.custom_minimum_size.x = width
 	side.add_child(panel)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
@@ -359,13 +413,13 @@ func _on_button_input(event: InputEvent, b: Button) -> void:
 		b.grab_focus()
 
 
-## `limits`: minimo, massimo e passo.
-func _slider(box: Container, text: String, limits: Array, value: float, changed: Callable) -> void:
+## `limits`: minimo, massimo e passo. `wide`: spazio per la scritta.
+func _slider(box: Container, text: String, limits: Array, value: float, changed: Callable, wide := 232.0) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
 	box.add_child(row)
 	var label := _text(row, (text % value).replace(".", ","))
-	label.custom_minimum_size.x = 232
+	label.custom_minimum_size.x = wide
 	var s := HSlider.new()
 	s.min_value = limits[0]
 	s.max_value = limits[1]

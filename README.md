@@ -21,6 +21,8 @@ Sparatutto in prima persona con jetpack e corsa sui muri: tutti contro tutti in 
 | Classifica (tenere) | Tab | View / Create o touchpad |
 | Pausa | Esc | Menu / Options |
 
+La versione del gioco è in basso nel menu principale; sta scritta solo in `project.godot` e va aumentata a ogni consegna.
+
 In alto a destra compaiono i fotogrammi al secondo (FPS), al massimo quelli del monitor; si spengono da **Impostazioni**, voce "Mostra FPS".
 
 La scivolata richiede lo sprint: attivalo, poi premi Cerchio. Premendolo durante un salto partito in sprint, si scivola all'atterraggio. Alla fine lo sprint riprende da solo; con il pad dura finché si avanza: finisce lasciando la levetta o tenendola tutta di lato per più di un quarto di secondo, oppure subito andando indietro, e per ripartire si ripreme L3. L3 vale anche se premuto un attimo prima di spingere la levetta in avanti.
@@ -29,7 +31,22 @@ In sprint la visuale oscilla appena, per distinguere la corsa veloce dal passo n
 
 La corsa sui muri parte da sola: salta accanto a una parete tenendo premuto avanti. Le pareti pensate per correrci sono verde acqua.
 
-In mira la sensibilità si divide per l'ingrandimento. Con il pad c'è un leggero **aiuto alla mira**: vicino a un nemico in vista la levetta rallenta e la visuale ne segue in parte lo spostamento. Non spara e non punta da solo, non agisce attraverso i muri e si spegne usando mouse o tastiera, oppure da **Impostazioni**. Lì si regola anche il **volume** (0 = muto).
+In mira la sensibilità si divide per l'ingrandimento. Da **Impostazioni** si regola anche il **volume** (0 = muto).
+
+## Controller
+**Impostazioni**, voce **Controller**, dal menu o dalla pausa. Le modifiche valgono subito.
+
+| Voce | A che serve |
+|---|---|
+| Mira assistita | Spenta, Leggera o Normale (predefinita) |
+| Sensibilità orizzontale e verticale | velocità della visuale; quella verticale è già ridotta al 70% |
+| Sensibilità in mira | si aggiunge alla riduzione dovuta all'ingrandimento |
+| Curva di risposta | Standard: fine al centro. Lineare: diretta. Dinamica: pronta all'inizio, fine a metà corsa |
+| Zona morta sinistra e destra | quanto la levetta può muoversi senza effetto |
+
+Accanto si vedono le due levette dal vivo: se una, lasciata, risulta "si muove", ha deriva e va alzata la sua zona morta. In questa schermata ci si sposta con la croce direzionale, così provare le levette non cambia nulla.
+
+La **mira assistita** agisce solo vicino a un nemico in vista: la levetta destra rallenta, la visuale segue in parte il suo spostamento e, nel livello Normale, premendo L2 si avvicina un poco al busto. Non spara, non agisce attraverso i muri e a fondo corsa vince sempre la levetta. Si spegne con un tasto della tastiera o un movimento deciso del mouse e torna dopo mezzo secondo usando il pad.
 
 ## La partita
 **Gioca da solo** e **Ospita** chiedono quanti bot (da 0 a 7) e la difficoltà; la scelta resta salvata. Vince chi arriva a 20 uccisioni, o chi ne ha di più dopo 10 minuti; a parità contano le morti. Poi 10 secondi di classifica e si ricomincia. Senza avversari è un allenamento, senza tempo.
@@ -56,11 +73,11 @@ Limiti noti:
 ./run_tests.sh rapida     # senza le due prove di rete lunghe: circa 1 minuto
 ./run_tests.sh movimento  # una o più suite; "movimento:r5" filtra per nome
 ```
-Codice di uscita: 0 se tutto passa, 1 se qualcosa fallisce, 3 se qualche prova non si è potuta eseguire (compare come `SALTATA` e l'esito è `INCOMPLETO`). Suite: `movimento`, `scivolata` (dal tasto alla rete), `arena`, `comandi`, `mira` (aiuto alla mira), `hud`, `interfaccia`, `rete` (tempo simulato), `processi` (processi separati), `prestazioni`, `qualita` (R15, 5 minuti reali), `resistenza` (200 ms e 5%, 1 minuto). La prova del pacchetto estrae i dati dall'eseguibile e li fa girare con il motore Linux di distribuzione (`linux_release.x86_64`, nei modelli di esportazione di Godot); se manca, o se l'eseguibile è assente o più vecchio dei sorgenti, risulta non eseguita. Servono Linux, `xvfb-run` (il contatore FPS si prova in una finestra vera) e Godot 4.8, indicato con la variabile `GODOT` se non è nel PATH.
+Codice di uscita: 0 se tutto passa, 1 se qualcosa fallisce, 3 se qualche prova non si è potuta eseguire (compare come `SALTATA` e l'esito è `INCOMPLETO`). Suite: `movimento`, `scivolata` (dal tasto alla rete), `arena`, `comandi`, `mira` (mira assistita, con la prova di efficacia), `hud`, `interfaccia`, `rete` (tempo simulato), `processi` (processi separati), `prestazioni`, `qualita` (R15, 5 minuti reali), `resistenza` (200 ms e 5%, 1 minuto). La prova del pacchetto estrae i dati dall'eseguibile e li fa girare con il motore Linux di distribuzione (`linux_release.x86_64`, nei modelli di esportazione di Godot); se manca, o se l'eseguibile è assente o più vecchio dei sorgenti, risulta non eseguita. Servono Linux, `xvfb-run` (il contatore FPS si prova in una finestra vera) e Godot 4.8, indicato con la variabile `GODOT` se non è nel PATH.
 
 Schermate per il controllo visivo:
 ```
-xvfb-run -a -s "-screen 0 1920x1080x24" godot --path . --rendering-driver opengl3 -s tests/shots.gd -- /tmp/shots      # aggiungere "hud" per il solo HUD
+xvfb-run -a -s "-screen 0 1920x1080x24" godot --path . --rendering-driver opengl3 -s tests/shots.gd -- /tmp/shots      # aggiungere "hud" per il solo HUD, "menu" per i soli menu
 ```
 
 ## Regolare le sensazioni di gioco

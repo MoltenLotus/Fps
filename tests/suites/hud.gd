@@ -494,7 +494,7 @@ func test_impostazioni_nuove() -> void:
 			"{\"sensibilita_mouse\": 7.3, \"mostra_fps\": false, \"ultimo_ip\": \"10.0.0.7\"}"]:
 		write.call(bad)
 		var s: Settings = load_.call()
-		check(s.volume == 0.8 and s.aim_assist and s.bots == 3 and s.bot_difficulty == 1, "predefiniti con '%s'" % bad)
+		check(s.volume == 0.8 and s.aim_assist == AimAssist.Level.NORMAL and s.bots == 3 and s.bot_difficulty == 1, "predefiniti con '%s'" % bad)
 		if bad.contains("7.3"):
 			check(s.mouse_sens == 7.3 and not s.show_fps and s.last_ip == "10.0.0.7", "file vecchio: altri valori conservati")
 	write.call("{\"volume\": 9, \"bot\": 99, \"difficolta_bot\": -4}")
@@ -504,16 +504,16 @@ func test_impostazioni_nuove() -> void:
 	r = AppRig.new(tree)
 	near(AudioServer.get_bus_volume_db(0), linear_to_db(0.8), 0.01, "volume applicato all'avvio")
 	r.app.menu.show_settings(r.app.menu.show_main)
-	var slider: HSlider = r.app.menu.find_children("*", "HSlider", true, false)[2]
+	var slider: HSlider = r.app.menu.find_children("*", "HSlider", true, false)[1]
 	slider.value = 50
 	near(AudioServer.get_bus_volume_db(0), linear_to_db(0.5), 0.01, "effetto immediato")
 	check(not AudioServer.is_bus_mute(0), "si sente")
 	slider.value = 0
 	check(AudioServer.is_bus_mute(0) and r.app.settings.volume == 0.0, "0 = muto")
-	r.app.settings.aim_assist = false
+	r.app.settings.aim_assist = AimAssist.Level.OFF
 	r.app.menu._back.call()
 	t = load_.call()
-	check(t.volume == 0.0 and not t.aim_assist, "salvate")
+	check(t.volume == 0.0 and t.aim_assist == AimAssist.Level.OFF, "salvate")
 	await r.close()
 	DirAccess.remove_absolute(PATH)
 	var fresh := Settings.new()

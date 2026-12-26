@@ -16,8 +16,8 @@ Decisioni già prese: tre armi nella prima versione; budget zero; nomi, modelli 
 |---|---|
 | R2 | anche sparare e mirare sospendono lo sprint a terra (R20); in mira a terra si va a 3,5 m/s |
 | R8 | la scelta del punto di partenza segue R23; chi cade sotto -10 m conta una morte, ma ricompare sempre entro 1 s |
-| R9 | nuovi comandi (R29) |
-| R10 | "Gioca da solo" e "Ospita" chiedono i bot (R26); nuove impostazioni (R33); la pausa in solitaria ferma tutto |
+| R9 | nuovi comandi, zone morte regolabili e curva della levetta destra (R29) |
+| R10 | "Gioca da solo" e "Ospita" chiedono i bot (R26); nuove impostazioni e schermata "Controller" (R33); le sensibilità del pad passano lì; versione visibile nel menu principale; la pausa in solitaria ferma tutto |
 | R11 | HUD esteso (R31); il punto centrale diventa un mirino |
 | R13 | la versione di rete sale di uno rispetto a quella in uso al momento dell'unione; un bot non occupa mai il posto di un umano |
 | R14 | il client invia anche arma richiesta e istante mostrato (R24); la sagoma mostra l'arma e segue i volumi di R21 |
@@ -151,15 +151,54 @@ Il risultato "1 colpo" del fucile a pompa vale mirando al centro del busto (1,0 
 | Classifica (tenere) | Tab | View / Create o touchpad |
 
 - Grilletti: premuti oltre 0,35, rilasciati sotto 0,25 [REG], quindi un solo colpo per tirata. Un tocco più breve di un passo non va perso.
-- In mira la sensibilità di mouse e pad si divide per lo zoom.
+- In mira la sensibilità di mouse e pad si divide per lo zoom; quella del pad si moltiplica anche per "Sensibilità in mira".
+- **Zona morta** separata per levetta sinistra e destra, da 0,02 a 0,50 a passi di 0,01, predefinita **0,15** [REG]. È circolare. Con `r` = inclinazione letta e `z` = zona morta: `x = 0` se `r ≤ z`, altrimenti `x = min((r − z) / (1 − z), 1)`. La direzione non cambia. Vale per ogni uso della levetta in gioco: movimento, sprint, sguardo, mira assistita.
+- **Curva di risposta**, solo levetta destra (la sinistra resta lineare, come oggi). Si applica a `x`, dopo la zona morta [REG]:
+
+| Curva | Formula | x = 0,25 / 0,50 / 0,75 | Carattere |
+|---|---|---|---|
+| Standard (predefinita) | `x²` | 0,063 / 0,250 / 0,563 | quella di oggi: fine al centro |
+| Lineare | `x` | 0,250 / 0,500 / 0,750 | diretta |
+| Dinamica | `0,6x + 0,4·(4(x − 0,5)³ + 0,5)` | 0,325 / 0,500 / 0,675 | pronta all'inizio, fine a metà corsa |
+
+- Tutte valgono 0 in 0 e 1 in 1 e non calano mai (±0,001 sui valori in tabella).
+- **Velocità di rotazione del pad**: orizzontale = 90°/s × sensibilità orizzontale × curva; verticale = 90°/s × 0,7 × sensibilità verticale × curva. Con i predefiniti (2,0 e 2,0): 180°/s e 126°/s a fondo corsa. A parità di tempo la rotazione è la stessa a 30, 60 e 144 fotogrammi al secondo (±2%).
 - Perdita del fuoco, pausa e scollegamento del pad rilasciano anche questi comandi. Il clic o il tasto che chiude un menu non fa sparare.
 
-**R30. Aiuto alla mira, solo pad**
-- **Rallentamento**: mirino entro 3° da un nemico visibile entro 40 m: la levetta destra gira al 60%.
-- **Agganciamento leggero**: entro 2°, e solo se una levetta è oltre la zona morta, la visuale segue il 40% dello spostamento angolare del bersaglio, al massimo 30°/s [REG].
-- Mai: scatti verso il bersaglio, sparo automatico, effetto attraverso le pareti o su chi è morto o protetto. A levette ferme la mira non si muove. Si spegne appena arriva un movimento del mouse o un tasto della tastiera.
-- **In rete**: agisce sul client, sulle posizioni mostrate, e modifica lo sguardo prima di creare il comando. Al server arriva uno sguardo normale e R24 riporta i bersagli proprio a quelle posizioni. Danni e dispersione non cambiano.
-- Voce "Aiuto alla mira (pad)" in Impostazioni, accesa di default. Spento, i comandi sono identici a quelli senza questa funzione.
+**R30. Mira assistita, solo pad.** Quella della versione 5 non si notava: ora è a livelli, "Spenta", "Leggera" e "**Normale**" (predefinita, di forza paragonabile a quella nota di Call of Duty). Tutti i numeri sono [REG].
+- **Bersagli**: solo nemici mostrati, vivi, non protetti, con busto o testa in linea libera dagli occhi, entro 40 m × zoom attuale (massimo 100 m). Se una condizione cade, ogni effetto cessa nello stesso fotogramma. Mai attraverso i muri, mai sparo automatico.
+- **Zona**: si misura dal mirino al punto più vicino dell'asse del corpo. `a` = semilarghezza apparente = arcotangente(0,32 m / distanza): 3,7° a 5 m, 1,2° a 15 m, 0,5° a 40 m. L'effetto è pieno entro `a` e cala con gradualità fino a zero al bordo `R`:
+
+| Valore | Senza mira | In mira |
+|---|---|---|
+| Bordo `R` | 2,5 × `a`, tra 2,5° e 10° | 1,8 × `a`, tra 2,0° / zoom e 8° |
+| Rallentamento pieno, Normale: la levetta destra gira al | 35% | 35% |
+| Rallentamento pieno, Leggera | 60% | 65% |
+| Inseguimento pieno, Normale | 70%, max 75°/s | 70%, max 75°/s |
+| Inseguimento pieno, Leggera | 45%, max 40°/s | 40%, max 40°/s |
+
+- `R` non è mai minore di `a`. Tra i due stati i valori seguono l'avanzamento della mira, senza salti; lo zoom conta anche col cannocchiale.
+- **Rallentamento**: riduce la velocità della levetta destra, dopo curva e sensibilità.
+- **Inseguimento**: aggiunge alla visuale la percentuale indicata dello spostamento angolare del bersaglio, dovuto al moto suo e del giocatore. Solo se una levetta, **anche la sola sinistra**, è oltre la propria zona morta. Ricomparse e cambi di posa non contano come spostamento.
+- **Richiamo**, solo Normale: premendo L2 con il mirino entro `R` "senza mira", la visuale va verso il centro del busto (R19) per al massimo **0,15 s** e **45°/s**, coprendo al massimo il **70%** della distanza iniziale. Una volta per pressione, non prima di 0,5 s dal precedente. Funziona anche a levette ferme. Nessun richiamo se la mira non può iniziare (ricarica, cambio arma). Lo interrompono L2 rilasciato, bersaglio perso o levetta destra spinta in verso opposto.
+- **La levetta vince sempre**: con la destra oltre il 90% della corsa (`x`) il rallentamento non scende sotto il 70% della velocità e l'inseguimento non si oppone mai alla levetta; il passaggio è graduale dal 75%. Con i valori predefiniti, dal centro di un bersaglio fermo a 15 m si esce di lato dalla zona entro 0,20 s, con ogni arma, in mira o no.
+- **Bersaglio stabile**: si sceglie quello con distanza dal mirino minore in rapporto al proprio `R`. Si cambia solo se quello attuale non è più valido o se un altro resta sotto il 60% del suo rapporto per 0,10 s. Dopo un cambio l'inseguimento rientra in 0,10 s. Tra due nemici vicini non si alterna e la visuale non salta dall'uno all'altro.
+- A levette ferme, richiamo a parte, la mira non si muove. Con bersaglio e giocatore fermi l'inseguimento vale zero.
+- **Mouse e tastiera**: la spengono subito solo un tasto della tastiera o un movimento voluto del mouse, cioè uno spostamento netto di almeno **12 pixel in 0,15 s**. Movimenti minori, clic e rotella no: così rumore e touchpad appena sfiorato non contano. Torna dopo 0,5 s senza quei comandi e senza tasti della tastiera premuti, al primo pulsante o grilletto del pad o levetta oltre il maggiore tra la sua zona morta e 0,25.
+- **In rete**: agisce sul client, sulle posizioni mostrate, e modifica lo sguardo prima di creare il comando. Al server arriva uno sguardo normale e R24 riporta i bersagli proprio a quelle posizioni. Danni, dispersione e versione di rete non cambiano.
+- "Spenta", o senza bersagli validi nella zona: comandi identici a quelli senza questa funzione.
+
+**Prova di efficacia**: un giocatore simulato imperfetto usa solo gli assi del pad: vede il bersaglio con 0,25 s di ritardo e ha un errore di mano casuale. Non sa quale livello è attivo; stessi semi e stessi parametri per tutti. Fucile d'assalto, bersaglio che si sposta di lato a 5 m/s invertendo ogni secondo, almeno 2.000 colpi per caso: (a) in mira a 15 m; (b) senza mira a 8 m.
+
+| Misura | Esito richiesto [REG] |
+|---|---|
+| Taratura: colpi a segno con Spenta | tra 20% e 40% |
+| Normale, in (a) e in (b) | almeno **15 punti** in più di Spenta e almeno **1,4 volte** tanto; mai oltre il **75%** |
+| Leggera | tra Spenta e Normale, almeno 5 punti in più di Spenta |
+| Non mira da sola: caso (a), Normale, levetta destra ferma, sinistra in uso, partenza dal centro del busto | al massimo 50% |
+| Fuori dalla zona, levetta destra ferma, senza L2 | la visuale non ruota |
+| Fucile di precisione in mira a 30 m, fucile a pompa a 6 m | Normale non peggiora i colpi a segno rispetto a Spenta |
+| 30, 60 e 144 fotogrammi al secondo | colpi a segno entro ±5 punti |
 
 **R31. HUD**, in italiano. Leggibile a 1280×720 e 1920×1080; nessun elemento copre il mirino, il contatore FPS o un altro elemento.
 - **Mirino**: l'apertura segue la dispersione reale (±10%); in mira col fucile di precisione diventa un reticolo.
@@ -179,7 +218,23 @@ Il risultato "1 colpo" del fucile a pompa vale mirando al centro del busto (1,0 
 **R33. Suoni e impostazioni**
 - Suoni generati dal nostro codice, nessun file o campione di terzi: sparo di ogni arma, ricarica, cambio, caricatore vuoto, colpo a segno, uccisione, danno subito, morte, ricomparsa, passi, salto, jetpack, scivolata, muro, fine partita. Niente musica.
 - Quelli degli altri vengono dalla loro posizione e calano fino a zero a 50 m [REG]. Al massimo 24 insieme; i propri spari hanno la precedenza. Nessuna distorsione: picco sotto -1 dBFS per ogni suono.
-- Impostazioni nuove: "Volume" (0-100%, predefinito 80%, 0 = muto) e "Aiuto alla mira (pad)". Effetto immediato e salvate; un file vecchio conserva gli altri valori e usa i predefiniti per le voci nuove.
+- Impostazioni nuove: "Volume" (0-100%, predefinito 80%, 0 = muto) e pulsante "Controller". Effetto immediato e salvate; un file vecchio conserva gli altri valori e usa i predefiniti per le voci nuove.
+- **Schermata "Controller"**, dentro Impostazioni, dal menu e dalla pausa. "Indietro" salva e torna a Impostazioni. Le voci del pad stanno solo qui:
+
+| Voce | Valori [REG] | Predefinito |
+|---|---|---|
+| Mira assistita | Spenta, Leggera, Normale | Normale |
+| Sensibilità orizzontale, Sensibilità verticale | 0,1-10, passo 0,1 | 2,0 e 2,0 |
+| Sensibilità in mira | 0,10-2,00, passo 0,05 | 1,00 |
+| Curva di risposta | Standard, Lineare, Dinamica | Standard |
+| Zona morta sinistra, Zona morta destra | 0,02-0,50, passo 0,01 | 0,15 e 0,15 |
+
+- **Riquadro delle levette**: per ciascuna un cerchio con la posizione letta, prima della zona morta, la zona morta in scala e il valore numerico a due decimali. Si aggiorna a ogni fotogramma, anche in pausa; un cambio della zona morta si vede subito. Il punto cambia aspetto quando esce dalla zona morta: a levetta lasciata, fuori vuol dire deriva. Senza pad: "Nessun pad collegato".
+- In questa schermata si naviga con croce direzionale, Croce e Cerchio (o tastiera e mouse): le levette muovono solo il riquadro, così provarle non cambia voci o valori.
+- **"Ripristina predefiniti"** riporta ai valori della tabella solo le voci di questa schermata, con effetto immediato.
+- Tutto usabile con il solo pad; a 1280×720 e 1920×1080 testi e riquadro si leggono, senza sovrapposizioni, e la voce scelta è sempre visibile.
+- **File vecchi**: aiuto alla mira vero → Normale, falso → Spenta, assente o non valido → Normale. La vecchia sensibilità del pad diventa sia orizzontale sia verticale; con in mira 1,00, curva Standard e zone morte 0,15 la rotazione senza mira assistita è identica a prima (±0,1%). Se ci sono voci nuove e vecchie valgono le nuove. Valori fuori scala si riportano nei limiti, quelli non validi al predefinito.
+- **Versione nel menu principale**: in basso, "Versione X (rete N)", leggibile alle due risoluzioni. X è la versione del progetto, scritta in un solo punto e aumentata a ogni consegna; N è la versione di rete realmente usata.
 
 ## 6. Leggerezza e traffico
 **R34. Entro i limiti di R15 e R16**
@@ -213,26 +268,35 @@ Il risultato "1 colpo" del fucile a pompa vale mirando al centro del busto (1,0 
 | Cambio arma in mira | si esce dalla mira; se il tasto resta tenuto si rientra a cambio finito |
 | Due giocatori sovrapposti | il colpo ferisce il più vicino a chi spara; da dentro la zona colpibile altrui vale come colpo a distanza zero |
 | Umano che entra mentre il bot da togliere è morto o combatte | il bot sparisce comunque; nessuna uccisione assegnata |
+| Rumore del mouse (1-3 pixel avanti e indietro a ogni fotogramma) giocando col pad | la mira assistita resta attiva senza interruzioni |
+| Strisciata ampia sul touchpad vista come mouse | vale come movimento voluto: assistenza spenta, torna dopo 0,5 s |
+| Levetta con deriva oltre la zona morta | la visuale o il giocatore si muovono: il riquadro lo mostra e basta alzare la zona morta |
+| Levetta con deriva mentre si gioca col mouse | sotto 0,25 non riaccende la mira assistita |
+| Due nemici che si incrociano davanti al mirino | al massimo un cambio di bersaglio per incrocio, nessuno scatto |
+| Nemico che va dietro un muro mentre lo si segue | inseguimento, rallentamento e richiamo cessano nello stesso fotogramma |
+| L2 premuto a raffica | un richiamo per pressione, mai più di 2 al secondo |
+| Pad scollegato nella schermata "Controller" | compare "Nessun pad collegato"; i valori restano, si continua con tastiera e mouse |
 | Pausa | in solitaria si fermano simulazione, bot, tempo e suoni; in rete si continua e si resta vulnerabili |
 | PC lento (20 fotogrammi al secondo) | stessa cadenza e stessi danni; nessun colpo perso o doppio |
 | Nessun dispositivo audio | il gioco parte e funziona, muto |
 
 ## 8. Chi verifica cosa
-**In automatico**: tabelle di armi e tempi per uccidere, sparo in ogni stato, zone colpibili e pose (R18-R21); vita, ricomparsa e partita (R22-R25); colpi confermati con rete disturbata e abusi (R24, casi limite); lealtà, precisione, movimento e tempi dei bot (R26-R28); comandi, aiuto alla mira, HUD e impostazioni con input simulati (R29-R33); contenuto dei suoni (R33); tempi, traffico e pacchetto (R34). Si ripetono tutti i test della parte 1.
+**In automatico**: tabelle di armi e tempi per uccidere, sparo in ogni stato, zone colpibili e pose (R18-R21); vita, ricomparsa e partita (R22-R25); colpi confermati con rete disturbata e abusi (R24, casi limite); lealtà, precisione, movimento e tempi dei bot (R26-R28); comandi, zone morte, curve, mira assistita con la prova di efficacia, rumore del mouse, HUD, schermata "Controller", file vecchi e versione, con input simulati (R29-R33); la prova di R24 si ripete con mira assistita Normale; contenuto dei suoni (R33); tempi, traffico e pacchetto (R34). Si ripetono tutti i test della parte 1.
 
-**A occhio, da schermate**: forma delle armi, pose, effetti, HUD alle due risoluzioni.
+**A occhio, da schermate**: forma delle armi, pose, effetti, HUD, schermata "Controller" e menu principale alle due risoluzioni.
 
-**Su un PC Windows reale**: fluidità con 7 bot, grilletti e touchpad del pad, audio, partita tra due PC con bot.
+**Su un PC Windows reale**: fluidità con 7 bot, grilletti e touchpad del pad, deriva reale delle levette, mira assistita con e senza programmi tipo DS4Windows, audio, partita tra due PC con bot.
 
 **Solo il committente può giudicare**
 - Se le tre armi danno sensazioni diverse e il ritmo ricorda il genere che ama.
 - Se si muore troppo in fretta o troppo lentamente.
-- Se l'aiuto alla mira si sente senza dare l'impressione di mirare da solo.
+- Se la mira assistita Normale si sente chiaramente e ricorda Call of Duty, senza dare l'impressione di mirare da sola.
+- Se curva, zone morte e sensibilità bastano a sentire proprio il pad.
 - Se i bot normali sono una sfida e sembrano giocatori credibili.
 - Se armi e suoni hanno un aspetto adulto e non danno fastidio dopo mezz'ora.
 
 ## 9. Fuori ambito
-Altre armi, accessori, granate, corpo a corpo, abilità speciali, armi da raccogliere; scelta dell'equipaggiamento, livelli e sblocchi; squadre e altre modalità; nomi scelti dai giocatori, chat, statistiche salvate; replay della morte; colpi attraverso le pareti o con caduta; vibrazione del pad; rimappatura dei tasti; musica, voci e modelli definitivi; mappe nuove; difese avanzate contro i programmi truccati. Restano fuori anche server dedicati, passaggio di host, ricerca partite, console, Linux e Mac.
+Altre armi, accessori, granate, corpo a corpo, abilità speciali, armi da raccogliere; scelta dell'equipaggiamento, livelli e sblocchi; squadre e altre modalità; nomi scelti dai giocatori, chat, statistiche salvate; replay della morte; colpi attraverso le pareti o con caduta; vibrazione del pad; rimappatura dei tasti; curva per la levetta sinistra, curve disegnate a mano, zona morta esterna e dei grilletti, profili per pad diversi; mira assistita per mouse, livelli oltre Normale o diversi per arma, forza imposta da chi ospita; musica, voci e modelli definitivi; mappe nuove; difese avanzate contro i programmi truccati. Restano fuori anche server dedicati, passaggio di host, ricerca partite, console, Linux e Mac.
 
 ## 10. Domande per il committente
 Nessuna blocca i lavori: senza risposta si procede con il consiglio. Sono tutti valori facili da cambiare.

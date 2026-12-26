@@ -138,7 +138,9 @@ const BOB_ROLL_DEG := 0.2
 const BOB_RATE := 2.5 ## Oscillazioni verticali al secondo; laterale e inclinazione a metà ritmo.
 const BOB_IN_TIME := 0.25
 const BOB_OUT_TIME := 0.2
-const STICK_DEADZONE := 0.15
+const STICK_DEADZONE := 0.15 ## Predefinita per entrambe le levette; si regola da "Controller".
+const STICK_DEADZONE_MIN := 0.02
+const STICK_DEADZONE_MAX := 0.5
 const TRIGGER_ON := 0.35 ## Grilletti: soglie diverse, così una tirata vale una pressione sola.
 const TRIGGER_OFF := 0.25
 const STICK_SIDE_DEG := 81.0 ## Oltre questo angolo dall'avanti la levetta conta come tutta di lato.
@@ -147,21 +149,45 @@ const PAD_SPRINT_GRACE := 0.25 ## Tempo massimo con la levetta non in avanti pri
 const L3_BUFFER_TIME := 0.25 ## Validità di L3 premuto prima di spingere la levetta in avanti.
 const MOUSE_DEG_PER_PIXEL := 0.022
 const PAD_DEG_PER_SECOND := 90.0
+const PAD_VERTICAL := 0.7 ## Velocità verticale rispetto a quella orizzontale.
 const SENS_MIN := 0.1
 const SENS_MAX := 10.0
 const MOUSE_SENS_DEFAULT := 3.0
 const PAD_SENS_DEFAULT := 2.0
+const PAD_AIM_SENS_DEFAULT := 1.0
+const PAD_AIM_SENS_MIN := 0.1
+const PAD_AIM_SENS_MAX := 2.0
 const VOLUME_DEFAULT := 0.8
 const BOTS_DEFAULT := 3
 
-# --- Aiuto alla mira, solo pad ---
-const ASSIST_RANGE := 40.0
-const ASSIST_SLOW_DEG := 3.0 ## Entro questo angolo la levetta destra gira più piano.
-const ASSIST_SLOW := 0.6
-const ASSIST_FOLLOW_DEG := 2.0 ## Entro questo la visuale segue in parte il bersaglio.
-const ASSIST_FOLLOW := 0.4
-const ASSIST_FOLLOW_MAX := 30.0 ## Gradi al secondo.
-const ASSIST_PAD_RETURN := 0.5 ## Secondi senza mouse e tastiera prima che il pad lo riaccenda.
+# --- Mira assistita, solo pad. Angoli in gradi; gli elenchi seguono AimAssist.Level: spenta, leggera, normale ---
+const ASSIST_RANGE := 40.0 ## Si moltiplica per lo zoom.
+const ASSIST_RANGE_MAX := 100.0
+const ASSIST_HALF_WIDTH := 0.32 ## Metri: entro questa distanza dall'asse del corpo l'effetto è pieno.
+const ASSIST_EDGE_HIP := 2.5 ## Bordo della zona, in semilarghezze apparenti.
+const ASSIST_EDGE_HIP_MIN := 2.5
+const ASSIST_EDGE_HIP_MAX := 10.0
+const ASSIST_EDGE_AIM := 1.8
+const ASSIST_EDGE_AIM_MIN := 2.0 ## Si divide per lo zoom.
+const ASSIST_EDGE_AIM_MAX := 8.0
+const ASSIST_SLOW_HIP: Array[float] = [1.0, 0.6, 0.35] ## Velocità rimasta alla levetta destra.
+const ASSIST_SLOW_AIM: Array[float] = [1.0, 0.65, 0.35]
+const ASSIST_FOLLOW_HIP: Array[float] = [0.0, 0.45, 0.7] ## Parte dello spostamento del bersaglio seguita.
+const ASSIST_FOLLOW_AIM: Array[float] = [0.0, 0.4, 0.7]
+const ASSIST_FOLLOW_MAX: Array[float] = [0.0, 40.0, 75.0] ## Gradi al secondo.
+const ASSIST_PULL_TIME := 0.15 ## Richiamo premendo L2, solo nel livello normale.
+const ASSIST_PULL_SPEED := 45.0
+const ASSIST_PULL_PART := 0.7 ## Parte massima della distanza iniziale.
+const ASSIST_PULL_EVERY := 0.5
+const ASSIST_YIELD_FROM := 0.75 ## Corsa della levetta destra da cui l'aiuto comincia a cedere...
+const ASSIST_YIELD_FULL := 0.9 ## ...e da cui non si oppone più.
+const ASSIST_YIELD_SLOW := 0.7
+const ASSIST_SWITCH_RATIO := 0.6 ## Un altro bersaglio deve essere così più vicino al mirino...
+const ASSIST_SWITCH_TIME := 0.1 ## ...per questo tempo; poi l'inseguimento rientra in altrettanto.
+const ASSIST_PAD_RETURN := 0.5 ## Secondi senza mouse e tastiera prima che il pad la riaccenda.
+const ASSIST_PAD_STICK := 0.25 ## Inclinazione minima perché una levetta la riaccenda.
+const ASSIST_MOUSE_PIXELS := 12.0 ## Movimento voluto del mouse: spostamento netto minimo...
+const ASSIST_MOUSE_TIME := 0.15 ## ...entro questo tempo.
 
 
 ## Porta subito i valori alla precisione con cui viaggiano in rete: così server,

@@ -77,14 +77,13 @@ func test_menu_tastiera() -> void:
 	await r.tap_key(KEY_ENTER)
 	check(m.screen == "main", "dal campo IP a Indietro")
 	await _choose(r, "Impostazioni")
-	await _walk(r, "settings", ["HSlider", "HSlider", "HSlider", "Aiuto alla mira (pad): acceso", "Mostra FPS: acceso", "Oscillazione in corsa: accesa", "Indietro"])
-	for name: String in ["mouse_sens", "pad_sens"]:
-		var before: float = r.app.settings.get(name)
-		await r.tap_key(KEY_RIGHT)
-		near(r.app.settings.get(name), before + 0.1, 0.001, "%s con la freccia destra" % name)
-		await r.tap_key(KEY_LEFT)
-		near(r.app.settings.get(name), before, 0.001, "%s con la freccia sinistra" % name)
-		await r.tap_key(KEY_DOWN)
+	await _walk(r, "settings", ["HSlider", "HSlider", "Controller", "Mostra FPS: acceso", "Oscillazione in corsa: accesa", "Indietro"])
+	var before := r.app.settings.mouse_sens
+	await r.tap_key(KEY_RIGHT)
+	near(r.app.settings.mouse_sens, before + 0.1, 0.001, "sensibilità del mouse con la freccia destra")
+	await r.tap_key(KEY_LEFT)
+	near(r.app.settings.mouse_sens, before, 0.001, "e con la freccia sinistra")
+	await r.tap_key(KEY_DOWN)
 	await r.tap_key(KEY_RIGHT)
 	near(r.app.settings.volume, 0.85, 0.001, "volume con la freccia destra")
 	await r.tap_key(KEY_LEFT)
@@ -111,7 +110,7 @@ func test_menu_tastiera() -> void:
 	await r.tap_key(KEY_ESCAPE)
 	await _walk(r, "pause", ["Riprendi", "Impostazioni", "Torna al menu"])
 	await _choose(r, "Impostazioni")
-	await _walk(r, "settings", ["HSlider", "HSlider", "HSlider", "Aiuto alla mira (pad): acceso", "Mostra FPS: acceso", "Oscillazione in corsa: accesa", "Indietro"])
+	await _walk(r, "settings", ["HSlider", "HSlider", "Controller", "Mostra FPS: acceso", "Oscillazione in corsa: accesa", "Indietro"])
 	await _choose(r, "Indietro")
 	await _choose(r, "Riprendi")
 	check(not r.app.paused and m.screen == "", "Riprendi")
@@ -223,20 +222,26 @@ func test_ipv6_non_supportato() -> void:
 	await r.close()
 
 
+func _pad_sens(s: Settings, value: float) -> bool:
+	return s.pad_sens_x == value and s.pad_sens_y == value
+
+
 func test_impostazioni_salvate() -> void:
 	DirAccess.remove_absolute(PATH)
 	var s := Settings.new()
 	s.path = PATH
 	s.load_file()
-	check(s.mouse_sens == GameConfig.MOUSE_SENS_DEFAULT and s.pad_sens == GameConfig.PAD_SENS_DEFAULT, "file mancante: predefiniti")
+	check(s.mouse_sens == GameConfig.MOUSE_SENS_DEFAULT and _pad_sens(s, GameConfig.PAD_SENS_DEFAULT), "file mancante: predefiniti")
 	s.mouse_sens = 7.3
-	s.pad_sens = 0.4
+	s.pad_sens_x = 0.4
+	s.pad_sens_y = 1.7
 	s.save_file()
 	var t := Settings.new()
 	t.path = PATH
 	t.load_file()
 	near(t.mouse_sens, 7.3, 1e-6, "mouse salvata")
-	near(t.pad_sens, 0.4, 1e-6, "pad salvata")
+	near(t.pad_sens_x, 0.4, 1e-6, "pad orizzontale salvata")
+	near(t.pad_sens_y, 1.7, 1e-6, "pad verticale salvata")
 	for bad: String in ["", "{", "[1,2]", "null", "{\"sensibilita_mouse\": \"ciao\", \"sensibilita_pad\": null}", "\u0001\u0002{{"]:
 		var f := FileAccess.open(PATH, FileAccess.WRITE)
 		f.store_string(bad)
@@ -244,14 +249,14 @@ func test_impostazioni_salvate() -> void:
 		var u := Settings.new()
 		u.path = PATH
 		u.load_file()
-		check(u.mouse_sens == GameConfig.MOUSE_SENS_DEFAULT and u.pad_sens == GameConfig.PAD_SENS_DEFAULT, "file rovinato: predefiniti (%s)" % bad)
+		check(u.mouse_sens == GameConfig.MOUSE_SENS_DEFAULT and _pad_sens(u, GameConfig.PAD_SENS_DEFAULT), "file rovinato: predefiniti (%s)" % bad)
 	var f2 := FileAccess.open(PATH, FileAccess.WRITE)
 	f2.store_string("{\"sensibilita_mouse\": 1e300, \"sensibilita_pad\": -5}")
 	f2.close()
 	var v := Settings.new()
 	v.path = PATH
 	v.load_file()
-	check(v.mouse_sens == 10.0 and v.pad_sens == 0.1, "valori riportati tra 0,1 e 10")
+	check(v.mouse_sens == 10.0 and _pad_sens(v, 0.1), "valori riportati tra 0,1 e 10")
 	DirAccess.remove_absolute(PATH)
 
 
@@ -409,7 +414,7 @@ func test_fps_impostazione() -> void:
 		f.close()
 		var u := _load_settings()
 		check(u.show_fps, "voce assente o di tipo sbagliato: acceso (%s)" % extra)
-		check(u.mouse_sens == 7.3 and u.pad_sens == 0.4 and u.last_ip == "10.0.0.7", "altri valori conservati (%s)" % extra)
+		check(u.mouse_sens == 7.3 and _pad_sens(u, 0.4) and u.last_ip == "10.0.0.7", "altri valori conservati (%s)" % extra)
 	DirAccess.remove_absolute(PATH)
 
 
@@ -429,8 +434,181 @@ func test_oscillazione_interruttore() -> void:
 	await _check_switch("Oscillazione in corsa: ", "accesa", "spenta", "sprint_bob")
 
 
-func test_aiuto_mira_interruttore() -> void:
-	await _check_switch("Aiuto alla mira (pad): ", "acceso", "spento", "aim_assist")
+func _write_settings(text: String) -> void:
+	var f := FileAccess.open(PATH, FileAccess.WRITE)
+	f.store_string(text)
+	f.close()
+
+
+const PAD_KEYS: Array[String] = ["aim_assist", "pad_sens_x", "pad_sens_y", "pad_sens_aim", "pad_curve", "deadzone_left", "deadzone_right"]
+const PAD_DEFAULTS := [2, 2.0, 2.0, 1.0, 0, 0.15, 0.15]
+
+
+func _pad_values(s: Settings) -> Array:
+	return PAD_KEYS.map(func(k: String) -> Variant: return s.get(k))
+
+
+## R33: file della versione precedente, voci miste, valori assurdi.
+func test_controller_file_vecchi() -> void:
+	for case: Array in [["{}", PAD_DEFAULTS],
+			["{\"aiuto_mira\": true, \"sensibilita_pad\": 3.4}", [2, 3.4, 3.4, 1.0, 0, 0.15, 0.15]],
+			["{\"aiuto_mira\": false, \"sensibilita_pad\": 0.7}", [0, 0.7, 0.7, 1.0, 0, 0.15, 0.15]],
+			["{\"aiuto_mira\": \"no\"}", PAD_DEFAULTS],
+			["{\"aiuto_mira\": false, \"mira_assistita\": 1, \"sensibilita_pad\": 5, \"sensibilita_pad_verticale\": 1.5}", [1, 5.0, 1.5, 1.0, 0, 0.15, 0.15]],
+			["{\"mira_assistita\": 9, \"sensibilita_pad_orizzontale\": 99, \"sensibilita_pad_verticale\": 0, \"sensibilita_pad_in_mira\": 7, \"curva_pad\": -3, \"zona_morta_sinistra\": 0, \"zona_morta_destra\": 1}",
+				[2, 10.0, 0.1, 2.0, 0, 0.02, 0.5]],
+			["{\"mira_assistita\": \"x\", \"sensibilita_pad_orizzontale\": null, \"sensibilita_pad_verticale\": [], \"sensibilita_pad_in_mira\": {}, \"curva_pad\": true, \"zona_morta_sinistra\": \"0.3\", \"zona_morta_destra\": null}", PAD_DEFAULTS]]:
+		_write_settings(case[0])
+		check(_pad_values(_load_settings()) == case[1], "%s: %s" % [case[0], _pad_values(_load_settings())])
+	_write_settings("{\"sensibilita_mouse\": 7.3, \"aiuto_mira\": false, \"volume\": 0.35, \"bot\": 6, \"mostra_fps\": false}")
+	var s := _load_settings()
+	check(s.mouse_sens == 7.3 and s.volume == 0.35 and s.bots == 6 and not s.show_fps, "altri valori conservati")
+	s.save_file()
+	check(_pad_values(_load_settings()) == [0, 2.0, 2.0, 1.0, 0, 0.15, 0.15], "riscritto e riletto")
+	DirAccess.remove_absolute(PATH)
+
+
+## R33: schermata "Controller" dal menu e dalla pausa, con un dispositivo alla volta.
+func test_controller_schermata() -> void:
+	const ITEMS := ["Mira assistita: Normale", "HSlider", "HSlider", "HSlider", "Curva di risposta: Standard", "HSlider", "HSlider", "Ripristina predefiniti", "Indietro"]
+	const STEPS := [-1, 0.1, 0.1, 0.05, 1, 0.01, 0.01]
+	DirAccess.remove_absolute(PATH)
+	for device: String in ["tastiera", "pad"]:
+		for in_game: bool in [false, true]:
+			var r := AppRig.new(tree)
+			r.app.settings.reset_controller()
+			r.app.settings.volume = 0.3
+			if in_game:
+				await r.solo()
+				r.app.pause()
+			await idle(3)
+			var where := "%s, %s" % [device, "pausa" if in_game else "menu"]
+			var press := func(key: Key, pad: JoyButton) -> void:
+				if device == "pad":
+					await r.tap(pad)
+				else:
+					await r.tap_key(key)
+			await _use(r, device, "Impostazioni")
+			await _use(r, device, "Controller")
+			check(r.app.menu.screen == "controller", "%s: aperta" % where)
+			var seen := []
+			var want := []
+			for i in ITEMS.size():
+				seen.append(r.focused())
+				if i < STEPS.size():
+					var before: float = r.app.settings.get(PAD_KEYS[i])
+					if STEPS[i] > 0:
+						await press.call(KEY_RIGHT, JOY_BUTTON_DPAD_RIGHT)
+					else:
+						await press.call(KEY_LEFT, JOY_BUTTON_DPAD_LEFT)
+					near(r.app.settings.get(PAD_KEYS[i]), before + STEPS[i], 1e-6, "%s: %s cambia subito" % [where, PAD_KEYS[i]])
+					want.append(r.app.settings.get(PAD_KEYS[i]))
+				await press.call(KEY_DOWN, JOY_BUTTON_DPAD_DOWN)
+			check(seen == ITEMS, "%s: voci %s" % [where, seen])
+			await press.call(KEY_ESCAPE, JOY_BUTTON_B)
+			check(r.app.menu.screen == "settings" and r.focused() == "Controller", "%s: indietro a Impostazioni, sulla voce di partenza" % where)
+			var saved := _pad_values(_load_settings())
+			for i in want.size():
+				near(saved[i], want[i], 1e-6, "%s: %s salvata" % [where, PAD_KEYS[i]])
+			await press.call(KEY_ENTER, JOY_BUTTON_A)
+			for i in 2:
+				await press.call(KEY_UP, JOY_BUTTON_DPAD_UP)
+			await _use(r, device, "Ripristina predefiniti")
+			check(_pad_values(r.app.settings) == PAD_DEFAULTS and r.app.settings.volume == 0.3, "%s: predefiniti, il resto non cambia" % where)
+			check(r.focused() == "Ripristina predefiniti", "%s: il fuoco resta lì" % where)
+			await _use(r, device, "Indietro")
+			check(_pad_values(_load_settings()) == PAD_DEFAULTS, "%s: predefiniti salvati" % where)
+			await press.call(KEY_ESCAPE, JOY_BUTTON_B)
+			check(r.app.menu.screen == ("pause" if in_game else "main"), "%s: e da lì al punto di partenza" % where)
+			await r.close()
+	DirAccess.remove_absolute(PATH)
+
+
+## Tutta la corsa di una zona morta tenendo premuta la croce, senza toccare le altre voci.
+func test_controller_croce_tenuta() -> void:
+	var r := AppRig.new(tree)
+	r.app.settings.reset_controller()
+	r.app.menu.show_controller(r.app.menu.show_main)
+	await idle(3)
+	for i in 5:
+		await r.tap(JOY_BUTTON_DPAD_DOWN)
+	r.button(JOY_BUTTON_DPAD_RIGHT, true)
+	var t0 := Time.get_ticks_msec()
+	while r.app.settings.deadzone_left < 0.499 and Time.get_ticks_msec() - t0 < 6000:
+		await tree.process_frame
+	r.button(JOY_BUTTON_DPAD_RIGHT, false)
+	near(r.app.settings.deadzone_left, 0.5, 1e-6, "zona morta sinistra al massimo in %d ms" % (Time.get_ticks_msec() - t0))
+	check(r.app.settings.deadzone_right == 0.15, "l'altra non cambia")
+	r.app.settings.reset_controller()
+	await r.close()
+
+
+## Riquadro dal vivo: segue le levette anche in pausa, che qui non spostano né fuoco né valori.
+func test_controller_levette() -> void:
+	for in_game: bool in [false, true]:
+		var r := AppRig.new(tree)
+		r.app.settings.reset_controller()
+		if in_game:
+			await r.solo()
+			r.app.pause()
+		r.app.menu.show_controller(r.app.menu.show_main)
+		await idle(3)
+		var view: StickView = r.app.menu.find_children("*", "StickView", true, false)[0]
+		check(not view.connected, "senza pad")
+		var focus := r.focused()
+		for v: Vector2 in [Vector2(0, 1), Vector2(0, -1), Vector2(1, 0), Vector2(-1, 0), Vector2(0.7, 0.7)]:
+			for stick: Array in [[JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y], [JOY_AXIS_RIGHT_X, JOY_AXIS_RIGHT_Y]]:
+				for down in 6:
+					for k in 2:
+						r.axis(stick[k], v[k])
+					await idle(2)
+					check(view.connected and view.shown[int(stick[0] == JOY_AXIS_RIGHT_X)].distance_to(v) < 1e-6, "mostra %s" % v)
+					for k in 2:
+						r.axis(stick[k], 0.0)
+					await idle(1)
+					if not check(r.focused() == focus and _pad_values(r.app.settings) == PAD_DEFAULTS, "levetta %s sulla voce %d: nulla cambia" % [v, down]):
+						break
+					await r.tap(JOY_BUTTON_DPAD_DOWN)
+					focus = r.focused()
+		r.axis(JOY_AXIS_LEFT_X, 0.12)
+		await idle(2)
+		check(view.value_text(0) == "0,12" and not view.outside[0], "deriva di 0,12: dentro la zona morta")
+		r.app.settings.deadzone_left = 0.1
+		await idle(2)
+		check(view.outside[0] and view.zones[0] == 0.1, "zona morta abbassata: si vede subito fuori")
+		Input.joy_connection_changed.emit(0, false)
+		await idle(2)
+		check(not view.connected and r.app.menu.screen == "controller", "pad scollegato")
+		r.app.settings.reset_controller()
+		await r.close()
+
+
+## Voci, riquadro e versione dentro la finestra e senza sovrapposizioni.
+func test_controller_e_versione_disposizione() -> void:
+	var size := tree.root.size
+	for window: Vector2i in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(1024, 768)]:
+		tree.root.size = window
+		var r := AppRig.new(tree)
+		await idle(3)
+		var m := r.app.menu
+		var all := Rect2(Vector2.ZERO, m.size)
+		var version: Label = m.find_child("Version", true, false)
+		check(version.text == "Versione %s (rete %d)" % [ProjectSettings.get_setting("application/config/version"), Protocol.VERSION], "versione: '%s'" % version.text)
+		var panel: Control = m.find_children("*", "PanelContainer", true, false)[0]
+		check(all.encloses(version.get_global_rect()) and not panel.get_global_rect().intersects(version.get_global_rect()), "%s: versione leggibile in basso" % window)
+		check(version.get_global_rect().position.y > m.size.y * 0.85, "%s: in basso" % window)
+		m.show_controller(m.show_main)
+		await idle(3)
+		var panels := m.find_children("*", "PanelContainer", true, false)
+		check(panels.size() == 2 and not panels[0].get_global_rect().intersects(panels[1].get_global_rect()), "%s: due riquadri separati" % window)
+		var fps := Rect2(m.size.x - 144, 20, 120, 34)
+		for p: Control in panels:
+			check(all.encloses(p.get_global_rect()) and not p.get_global_rect().intersects(fps), "%s: %s dentro la finestra e lontano dal contatore" % [window, p.get_global_rect()])
+		var labels := m.find_children("*", "Label", true, false)
+		for l: Label in labels:
+			check(l.get_line_count() == 1, "%s: '%s' su una riga" % [window, l.text])
+		await r.close()
+	tree.root.size = size
 
 
 func _check_switch(label: String, on: String, off: String, key: String) -> void:
@@ -473,7 +651,7 @@ func test_oscillazione_impostazione() -> void:
 		f.close()
 		var u := _load_settings()
 		check(u.sprint_bob, "file vecchio: accesa (%s)" % extra)
-		check(u.mouse_sens == 7.3 and u.pad_sens == 0.4 and u.last_ip == "10.0.0.7" and not u.show_fps, "altri valori conservati (%s)" % extra)
+		check(u.mouse_sens == 7.3 and _pad_sens(u, 0.4) and u.last_ip == "10.0.0.7" and not u.show_fps, "altri valori conservati (%s)" % extra)
 	DirAccess.remove_absolute(PATH)
 
 
