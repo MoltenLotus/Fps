@@ -6,7 +6,7 @@ const REQUIRED := {
 	"sparo d'assalto": "sparo_assalto", "sparo a pompa": "sparo_pompa", "sparo di precisione": "sparo_precisione", "sparo predefinito": "sparo_predefinito",
 	"ricarica, via il caricatore": "caricatore_via", "ricarica, dentro": "caricatore_dentro", "ricarica a cartucce": "cartuccia", "otturatore": "otturatore", "pompa": "pompa",
 	"cambio": "cambio", "caricatore vuoto": "vuoto", "colpo a segno": "colpo", "colpo alla testa": "colpo_testa", "uccisione": "uccisione", "danno subito": "danno",
-	"morte": "morte", "ricomparsa": "ricomparsa", "passi": "passo_1", "salto": "salto", "jetpack": "jetpack~", "scivolata": "scivolata~", "muro": "muro~", "fine partita": "fine",
+	"morte": "morte", "ricomparsa": "ricomparsa", "passi": "passo_1", "salto": "salto", "scavalcare": "scavalca", "arrampicarsi": "arrampica", "jetpack": "jetpack~", "scivolata": "scivolata~", "muro": "muro~", "fine partita": "fine",
 }
 
 
@@ -204,8 +204,18 @@ func test_r33_movimento() -> void:
 	await r.solo()
 	r.app.set_physics_process(false)
 	r.app.view.set_process(false)
+	r.app.view._rng.seed = 8
 	var d := MixedDriver.new(8)
+	var ends := {} ## Numero del suono -> passo in cui finisce.
 	for i in 3000:
+		# Cinquanta secondi di gioco durano meno di uno vero: il mixer va in tempo reale e terrebbe
+		# occupate tutte le voci. Ognuna si libera quando il suo suono finisce nel tempo della partita.
+		for v in r.app.view.audio.own:
+			if v.player.playing and not v.loop:
+				if not ends.has(v.since):
+					ends[v.since] = i + ceili(v.player.stream.get_length() / v.player.pitch_scale * 60.0)
+				if i >= ends[v.since]:
+					v.player.stop()
 		var cmd := d.next(r.state())
 		r.app.player_input.yaw = cmd.yaw_rad()
 		r.app.session.tick(cmd)
@@ -213,6 +223,7 @@ func test_r33_movimento() -> void:
 	var played := r.app.view.audio.played
 	for key: String in ["salto", "atterraggio", "jetpack~", "scivolata~", "muro~", "passo_1", "passo_2", "passo_3", "passo_4"]:
 		check(played.has(key), "mai sentito: %s (%s)" % [key, played])
+	note("suoni partiti: %s" % played)
 	await r.close()
 
 
