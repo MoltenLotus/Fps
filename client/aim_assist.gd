@@ -77,9 +77,10 @@ func update(client: GameClient, look: Vector2, hand: Hand, level: Level, fractio
 	var amount := WeaponSim.aim_amount(s, client.cfg)
 	var recoil := Vector2(deg_to_rad(s.recoil.x), deg_to_rad(s.recoil.y))
 	var bodies := _gather(look + recoil, hand.turn.length(), amount, fraction)
-	if hand.pulled or not hand.aiming or s.reload > 0 or s.draw > 0:
+	var busy := s.reload > 0 or s.draw > 0 or s.climb != PlayerState.Climb.NONE # La mira non può iniziare.
+	if hand.pulled or not hand.aiming or busy:
 		_pull_id = 0
-	if hand.pulled and level == Level.NORMAL and _pull_wait <= 0.0 and s.reload == 0 and s.draw == 0:
+	if hand.pulled and level == Level.NORMAL and _pull_wait <= 0.0 and not busy:
 		_start_pull(bodies, look + recoil)
 	if bodies.is_empty():
 		target = 0

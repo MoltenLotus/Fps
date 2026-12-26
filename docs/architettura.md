@@ -118,7 +118,7 @@ Solo disegno: `GameView` scrive nel client soltanto `client.shown`.
 - Durante una manovra `ViewWeapon` abbassa l'arma e porta la mano sinistra sul bordo vero (`ClimbSim.ledge()`); le sagome hanno due pose, con il bordo trovato da `GameView`. La telecamera non aggiunge nulla: rallenta soltanto il rialzarsi, perché il corpo sale già.
 - `RemoteAvatar` piega le ossa di `BodyModel` partendo dal centro di `HitZones.head()`: la testa disegnata segue sempre la zona colpita.
 - `Effects` usa posti fissi (32 segni, 48 traccianti, 12 lampi): il nuovo prende il posto del più vecchio.
-- `SoundSynth` calcola tutti i suoni in thread all'avvio. `GameAudio` ha 24 voci, 9 riservate ai propri suoni; escono dal bus "Effetti", limitato a -1 dB, verso Master. Se la simulazione è ferma da oltre 0,25 s i suoni si sospendono.
+- `SoundSynth` calcola tutti i suoni all'avvio, uno dopo l'altro in un solo thread: in GDScript 4.8 la stessa funzione, se ha operandi non tipizzati, non può essere eseguita per la prima volta da più thread insieme. Uscendo dalla partita il calcolo si interrompe e riprende alla successiva. `GameAudio` ha 24 voci, 9 riservate ai propri suoni; escono dal bus "Effetti", limitato a -1 dB, verso Master. Se la simulazione è ferma da oltre 0,25 s i suoni si sospendono.
 - Il suono di una manovra parte una volta sola: se una correzione la interrompe e la riprende verso lo stesso arrivo non si ripete.
 - Schermate: `tests/shots_armi.gd` (gruppo `manovre` per le due manovre).
 

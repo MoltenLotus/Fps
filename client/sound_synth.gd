@@ -44,25 +44,48 @@ const LIST := {
 
 static var _bank := {} ## Nome -> AudioStreamWAV.
 static var _task := -1
-static var _lock := Mutex.new()
+static var _stopping := false
+static var _lock := Mutex.new() ## Protegge _bank e _stopping.
 
 
-## Avvia il calcolo in altri thread; si può chiamare più volte.
+## Avvia il calcolo dei suoni che mancano; si può chiamare più volte. Un solo thread, un suono
+## dopo l'altro: GDScript 4.8 riscrive senza protezione le istruzioni con operandi non tipizzati
+## alla prima esecuzione, e la stessa funzione su più thread può far cadere il programma.
 static func start() -> void:
-	if _task < 0 and _bank.size() < LIST.size():
-		var keys := LIST.keys()
-		_task = WorkerThreadPool.add_group_task(func(i: int) -> void:
-			var s := build(keys[i])
+	if _task < 0 and not ready():
+		_stopping = false
+		_task = WorkerThreadPool.add_task(_build_missing.bind(LIST.keys()), true, "suoni")
+
+
+static func _build_missing(keys: Array) -> void:
+	for key: String in keys:
+		_lock.lock()
+		var stopping := _stopping
+		var done := _bank.has(key)
+		_lock.unlock()
+		if stopping:
+			return
+		if not done:
+			var s := build(key)
 			_lock.lock()
-			_bank[keys[i]] = s
-			_lock.unlock(), keys.size(), -1, true, "suoni")
+			_bank[key] = s
+			_lock.unlock()
 
 
-## Aspetta la fine del calcolo. Va chiamata prima di chiudere il programma.
+## Aspetta tutti i suoni.
 static func finish() -> void:
 	if _task >= 0:
-		WorkerThreadPool.wait_for_group_task_completion(_task)
+		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
+
+
+## Interrompe il calcolo dopo il suono in corso; start() lo riprende da lì. Va chiamata prima di
+## chiudere il programma.
+static func stop() -> void:
+	_lock.lock()
+	_stopping = true
+	_lock.unlock()
+	finish()
 
 
 ## Null se non è ancora pronto: chi suona salta il suono.
@@ -74,10 +97,14 @@ static func sound(key: String) -> AudioStreamWAV:
 
 
 static func ready() -> bool:
+	return _bank_size() == LIST.size()
+
+
+static func _bank_size() -> int:
 	_lock.lock()
 	var n := _bank.size()
 	_lock.unlock()
-	return n == LIST.size()
+	return n
 
 
 ## Suono dello sparo per la chiave `WeaponDef.sound`; vuota o sconosciuta = predefinito.
@@ -85,6 +112,7 @@ static func shot_key(sound_key: String) -> String:
 	return "sparo_" + sound_key if LIST.has("sparo_" + sound_key) else DEFAULT
 
 
+## Nel gioco la chiama solo il thread dei suoni.
 static func build(key: String) -> AudioStreamWAV:
 	var data := samples(key)
 	var bytes := PackedByteArray()

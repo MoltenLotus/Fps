@@ -86,8 +86,53 @@ func test_r33_calcolo_veloce() -> void:
 	var ms := (Time.get_ticks_usec() - t) / 1000.0
 	check(blocked < 100.0, "l'avvio non si ferma (%.1f ms)" % blocked)
 	check(ms < 1000.0 and SoundSynth.ready(), "tutti i suoni in %.0f ms" % ms)
-	note("tutti i suoni calcolati in %.0f ms, in altri thread" % ms)
+	note("tutti i suoni calcolati in %.0f ms, in un altro thread" % ms)
 	a.queue_free()
+
+
+## Partita chiusa e riaperta durante il calcolo: l'uscita non aspetta tutti i suoni, e alla fine
+## ci sono tutti, uguali a quelli calcolati senza interruzioni.
+func test_r33_chiusura_durante_il_calcolo() -> void:
+	await tree.process_frame # Escono i GameAudio delle prove precedenti.
+	check(GameAudio._alive == 0, "nessun altro GameAudio")
+	SoundSynth.finish()
+	SoundSynth._bank.clear()
+	var partial := 0
+	var before := 0
+	var worst := 0.0
+	for i in 4:
+		var a := GameAudio.new()
+		tree.root.add_child(a)
+		var from := Time.get_ticks_msec()
+		while SoundSynth._bank_size() == before and Time.get_ticks_msec() - from < 5000:
+			OS.delay_msec(1)
+		var t := Time.get_ticks_usec()
+		tree.root.remove_child(a)
+		worst = maxf(worst, (Time.get_ticks_usec() - t) / 1000.0)
+		a.free()
+		var size := SoundSynth._bank_size()
+		check(size > before, "giro %d: riprende da dove era (%d, poi %d)" % [i, before, size])
+		check(SoundSynth._task < 0, "giro %d: nessun calcolo dopo l'uscita" % i)
+		partial += int(not SoundSynth.ready())
+		before = size
+	check(partial > 0, "almeno un'uscita ha interrotto il calcolo")
+	note("uscita durante il calcolo: al massimo %.0f ms" % worst)
+	# La nuova partita entra prima che la vecchia esca: il calcolo non si ferma.
+	var old := GameAudio.new()
+	tree.root.add_child(old)
+	var fresh := GameAudio.new()
+	tree.root.add_child(fresh)
+	tree.root.remove_child(old)
+	old.free()
+	var start := Time.get_ticks_msec()
+	while not SoundSynth.ready() and Time.get_ticks_msec() - start < 10000:
+		await tree.process_frame
+	check(SoundSynth.ready(), "partita riaperta: tutti i suoni presenti")
+	SoundSynth.finish()
+	for key: String in SoundSynth.LIST:
+		var s := SoundSynth.sound(key)
+		check(s != null and s.data == SoundSynth.build(key).data, key + ": identico")
+	fresh.queue_free()
 
 
 func test_r33_voci() -> void:

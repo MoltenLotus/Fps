@@ -311,10 +311,34 @@ func test_richiamo() -> void:
 		pi._process(DT)
 	check(_look() == was, "L2 tenuto: nessun secondo richiamo")
 	r.axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
-	for case: Array in [["reload", 20], ["draw", 20]]:
+	for case: Array in [["reload", 20], ["draw", 20], ["climb", PlayerState.Climb.VAULT], ["climb", PlayerState.Climb.UP]]:
 		r.state().set(case[0], case[1])
-		near(pull.call(2.0), 0.0, 1e-6, "%s: la mira non può iniziare" % case[0])
+		near(pull.call(2.0), 0.0, 1e-6, "%s %d: la mira non può iniziare" % case)
+		# Premuto durante, finita la manovra con L2 ancora tenuto non parte; una nuova pressione sì.
+		pi._assist._pull_wait = 0.0
+		_aim(2.0)
+		r.axis(JOY_AXIS_TRIGGER_LEFT, 1.0)
+		pi._process(DT)
 		r.state().set(case[0], 0)
+		was = _look()
+		for i in 20:
+			pi._process(DT)
+		check(_look() == was, "%s %d: finita, con L2 tenuto non parte" % case)
+		r.axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
+		near(pull.call(2.0), 1.4, 0.01, "%s %d: finita, riparte ripremendo" % case)
+		# Se comincia a richiamo in corso lo interrompe, e non riprende.
+		pi._assist._pull_wait = 0.0
+		_aim(2.0)
+		r.axis(JOY_AXIS_TRIGGER_LEFT, 1.0)
+		pi._process(DT)
+		check(pi._assist._pull_id == 5, "%s %d: richiamo in corso" % case)
+		r.state().set(case[0], case[1])
+		was = _look()
+		pi._process(DT)
+		r.state().set(case[0], 0)
+		pi._process(DT)
+		check(_look() == was, "%s %d: interrompe il richiamo" % case)
+		r.axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
 	for level: AimAssist.Level in [OFF, LIGHT]:
 		r.app.settings.aim_assist = level
 		near(pull.call(2.0), 0.0, 1e-6, "livello %d: niente richiamo" % level)

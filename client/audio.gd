@@ -29,6 +29,8 @@ var own: Array[Voice] = []
 var others: Array[Voice] = []
 var played := {} ## Nome -> volte che è partito, per le prove.
 
+static var _alive := 0 ## Quanti ce ne sono nell'albero.
+
 var _count := 0
 var _paused := false
 
@@ -55,12 +57,16 @@ func _init() -> void:
 		add_child(v.player)
 
 
-func _ready() -> void:
+func _enter_tree() -> void:
+	_alive += 1
 	SoundSynth.start()
 
 
+## Riaprendo subito una partita, quella vecchia esce dopo l'arrivo della nuova: ferma solo l'ultima.
 func _exit_tree() -> void:
-	SoundSynth.finish()
+	_alive -= 1
+	if _alive == 0:
+		SoundSynth.stop()
 
 
 ## Bus degli effetti con un limitatore: molti spari insieme non distorcono.
