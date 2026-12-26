@@ -113,7 +113,7 @@ Ogni segnale di `GameClient` esce una volta sola.
 Solo disegno: `GameView` scrive nel client soltanto `client.shown`.
 
 - `GameView` tiene telecamera (zoom, rinculo, visuale da morti), sagome, `ViewWeapon`, `Effects` e `GameAudio`, e collega gli eventi del client.
-- `WeaponModels` costruisce i modelli con `MeshKit` in thread, all'ingresso in partita. Lo stesso modello serve in prima persona e in mano alle sagome. `Model` porta i punti d'uso: volata, linea di mira, appoggio della mano.
+- `WeaponModels` costruisce i modelli con `MeshKit`, uno dopo l'altro, all'ingresso in partita. Lo stesso modello serve in prima persona e in mano alle sagome. `Model` porta i punti d'uso: volata, linea di mira, appoggio della mano.
 - `ViewWeapon` disegna arma e braccia con profondità ridotta e campo visivo proprio, così non attraversano le pareti. In mira allinea `sight` al centro. Del cannocchiale disegna solo il bordo nero: il reticolo spetta all'HUD.
 - Durante una manovra `ViewWeapon` abbassa l'arma e porta la mano sinistra sul bordo vero (`ClimbSim.ledge()`); le sagome hanno due pose, con il bordo trovato da `GameView`. La telecamera non aggiunge nulla: rallenta soltanto il rialzarsi, perché il corpo sale già.
 - `RemoteAvatar` piega le ossa di `BodyModel` partendo dal centro di `HitZones.head()`: la testa disegnata segue sempre la zona colpita.

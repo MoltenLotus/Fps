@@ -56,8 +56,9 @@ static func resolve(key: String) -> String:
 	return key if BUILDERS.has(key) else DEFAULT
 
 
-## Calcola in parallelo tutto ciò che serve a disegnare la partita, così nessun cambio d'arma
-## e nessun arrivo la fa scattare.
+## Calcola tutto ciò che serve a disegnare la partita, così nessun cambio d'arma e nessun arrivo
+## la fa scattare. Un modello dopo l'altro: più thread sulle stesse funzioni possono far cadere il
+## motore (vedi SoundSynth in docs/architettura.md).
 static func prepare(cfg: GameConfig) -> void:
 	var jobs: Array[Callable] = []
 	var ends: Array[Callable] = []
@@ -70,14 +71,8 @@ static func prepare(cfg: GameConfig) -> void:
 			ends.append(finish)
 	BodyModel.enlist(jobs, ends)
 	GloveModels.enlist(jobs, ends)
-	if jobs.is_empty():
-		return
-	var results := []
-	results.resize(jobs.size())
-	var task := WorkerThreadPool.add_group_task(func(i: int) -> void: results[i] = jobs[i].call(), jobs.size(), -1, true, "modelli")
-	WorkerThreadPool.wait_for_group_task_completion(task)
 	for i in jobs.size():
-		ends[i].call(results[i])
+		ends[i].call(jobs[i].call())
 
 
 ## Metallo, polimero, vetro, punto luminoso.
