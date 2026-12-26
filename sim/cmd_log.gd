@@ -1,6 +1,6 @@
 class_name CmdLog
 extends RefCounted
-## Comandi registrati, 7 byte per passo: servono a ripetere una partita identica.
+## Comandi registrati, 10 byte per passo: servono a ripetere una partita identica.
 
 var data := PackedByteArray()
 

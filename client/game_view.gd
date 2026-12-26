@@ -85,6 +85,7 @@ func target_roll(s: PlayerState) -> float:
 
 func _update_avatars(delta: float, fraction: float) -> void:
 	var at := client.render_tick(fraction)
+	client.shown = at # Chi spara dichiara ciò che vede in questo fotogramma.
 	var ids := client.remote_ids()
 	for id: int in _avatars.keys():
 		if not id in ids:

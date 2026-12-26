@@ -3,7 +3,7 @@ extends RefCounted
 ## Predizione locale, riconciliazione con il server e interpolazione degli altri giocatori.
 
 enum Status { CONNECTING, PLAYING, ENDED }
-enum End { NONE, UNREACHABLE, FULL, VERSION, ABUSE, HOST_CLOSED, LOST }
+enum End { NONE, UNREACHABLE, FULL, VERSION, ABUSE, HOST_CLOSED, LOST, BAD_DATA }
 
 const MAX_PENDING := 180
 const MAX_EXTRAPOLATION := 6.0 ## passi
@@ -25,6 +25,27 @@ var visual_offset := Vector3.ZERO
 signal corrected(distance: float)
 signal snapshot_applied(snap: Protocol.Snapshot)
 
+# Stato della partita, dall'ultimo aggiornamento.
+var vitals := Protocol.Vitals.new()
+var phase := Protocol.Phase.TRAINING
+var time_left := 0 ## Passi.
+var scores: Array[Protocol.Score] = [] ## In ordine di classifica, compreso sé stessi.
+
+# Eventi, ognuno una volta sola. I propri colpi escono nel passo stesso, predetti; quelli altrui
+# quando la sagoma mostrata arriva all'istante dello sparo; gli altri appena arrivano.
+signal fired(shot: Shot)
+signal dry_fired
+signal remote_fired(shot: Shot)
+signal hit_confirmed(hit: Protocol.Hit)
+signal damaged(damage: Protocol.Damage)
+signal killed(kill: Protocol.Kill)
+signal match_changed(change: Protocol.MatchChange)
+signal respawned
+
+## Istante del server disegnato nell'ultimo fotogramma: lo scrive chi disegna. NAN = usa render_tick().
+var shown := NAN
+var replayed := 0 ## Comandi rieseguiti dalle riconciliazioni, per le misure.
+
 var _seq := 0
 var _pending: Array[PlayerCmd] = []
 var _history := {} ## seq -> PlayerState previsto
@@ -36,6 +57,9 @@ var _clock_offset := 0.0
 var _last_snapshot_tick := -1
 var _last_heard := 0
 var _remotes := {} ## id -> Array di [tick, RemoteView]
+var _last_shot := 0 ## Numero dell'ultimo proprio colpo già mostrato.
+var _shot_queue: Array[Shot] = [] ## Colpi altrui non ancora mostrati.
+var _names := {} ## id -> nome, anche di chi è appena uscito.
 
 
 func _init(transport_: Transport) -> void:
@@ -58,11 +82,22 @@ func tick(cmd: PlayerCmd) -> void:
 		_end(End.LOST)
 	if status != Status.PLAYING or not ready:
 		return
+	cmd.shown = _declared_tick()
 	_step(cmd)
 	if _lasting_lag() > _extra.size() and _clock - _last_extra >= GameConfig.CATCHUP_EVERY:
 		_catch_up(cmd)
 	transport.send(0, Protocol.commands(_pending.slice(-GameConfig.CMD_REDUNDANCY)), false)
 	visual_offset *= 0.85
+	while not _shot_queue.is_empty() and _shot_queue[0].tick <= render_tick():
+		remote_fired.emit(_shot_queue.pop_front())
+
+
+## Istante mostrato, in ottavi di passo.
+func _declared_tick() -> int:
+	var at := render_tick()
+	if absf(shown - at) < 10.0:
+		at = shown
+	return roundi(at * PlayerCmd.SHOWN_SCALE) & 0xFFFF
 
 
 ## Un passo in più con lo stesso comando, per recuperare il tempo perso in uno scatto. Non
@@ -90,6 +125,13 @@ func _step(cmd: PlayerCmd) -> void:
 	if _pending.size() > MAX_PENDING:
 		_history.erase(_pending.pop_front().seq)
 	_predict(cmd)
+	# Solo qui, mai rieseguendo i comandi: un colpo già mostrato non si ripete.
+	if sim.shot != null and (sim.shot.number - _last_shot - 1 & 0xFFFF) < 0x7FFF:
+		_last_shot = sim.shot.number
+		sim.shot.tick = cmd.seq
+		fired.emit(sim.shot)
+	if sim.dry:
+		dry_fired.emit()
 
 
 func leave() -> void:
@@ -129,14 +171,17 @@ func _on_event(ev: Array) -> void:
 				Protocol.S2C.SNAPSHOT:
 					if status == Status.PLAYING:
 						var snap := Protocol.read_snapshot(data)
-						if snap != null and snap.tick > _last_snapshot_tick:
+						if snap != null and snap.tick > _last_snapshot_tick and snap.own.weapon < cfg.weapons.size():
 							_on_snapshot(snap)
+				Protocol.S2C.EVENTS:
+					if status == Status.PLAYING:
+						_on_events(Protocol.read_events(data))
 
 
 func _on_welcome(data: PackedByteArray) -> void:
 	var assigned := Protocol.read_welcome(data, cfg)
 	if assigned < 0:
-		_end(End.VERSION)
+		_end(End.BAD_DATA)
 		return
 	id = assigned
 	sim = PlayerSim.new(SimWorld.new(ArenaData.pieces(), cfg), cfg)
@@ -168,7 +213,36 @@ func _on_snapshot(snap: Protocol.Snapshot) -> void:
 	for other: int in _remotes.keys():
 		if not seen.has(other):
 			_remotes.erase(other)
+	vitals = snap.vitals
+	phase = snap.phase
+	time_left = snap.time_left
+	scores = snap.scores
+	scores.sort_custom(func(a: Protocol.Score, b: Protocol.Score) -> bool: return a.before(b))
+	for v in scores:
+		_names[v.id] = v.display_name()
 	snapshot_applied.emit(snap)
+
+
+func _on_events(list: Variant) -> void:
+	if list == null:
+		return
+	for e: Variant in list:
+		if e is Shot:
+			if e.weapon < cfg.weapons.size():
+				_shot_queue.append(e)
+		elif e is Protocol.Hit:
+			hit_confirmed.emit(e)
+		elif e is Protocol.Damage:
+			damaged.emit(e)
+		elif e is Protocol.Kill:
+			killed.emit(e)
+		elif e is Protocol.MatchChange:
+			match_changed.emit(e)
+
+
+## "Tu", "Giocatore N" o "Bot N".
+func display_name(who: int) -> String:
+	return "Tu" if who == id else _names.get(who, "Giocatore")
 
 
 func _reconcile(snap: Protocol.Snapshot) -> void:
@@ -179,17 +253,25 @@ func _reconcile(snap: Protocol.Snapshot) -> void:
 	if predicted == null or not predicted.nearly_equals(snap.own):
 		var before := state.pos
 		var teleported := not ready or state.teleports != snap.own.teleports
+		# Morte, ricomparsa e fine partita non sono errori di previsione.
+		var imposed := teleported or state.dead != snap.own.dead or state.frozen != snap.own.frozen
 		state.assign(snap.own)
 		_history[snap.ack] = snap.own.copy()
 		for cmd in _pending:
 			_predict(cmd)
+		replayed += _pending.size()
+		if imposed:
+			_last_shot = state.shots
 		if teleported:
 			previous_pos = state.pos
 			visual_offset = Vector3.ZERO
 		else:
-			last_correction = before.distance_to(state.pos)
+			if not imposed:
+				last_correction = before.distance_to(state.pos)
 			previous_pos += state.pos - before
 			visual_offset = (visual_offset + before - state.pos).limit_length(1.0)
+		if teleported and ready:
+			respawned.emit()
 	ready = true
 	corrected.emit(last_correction)
 
@@ -232,6 +314,12 @@ func remote_view(other: int, at: float) -> Protocol.RemoteView:
 	v.jet_on = near.jet_on
 	v.wall_side = near.wall_side
 	v.teleports = near.teleports
+	v.weapon = near.weapon
+	v.dead = near.dead
+	v.protected = near.protected
+	v.aiming = near.aiming
+	v.reloading = near.reloading
+	v.switching = near.switching
 	if a[0] == b[0] or ra.teleports != rb.teleports:
 		# Oltre l'ultimo dato: breve estrapolazione, poi fermo.
 		var over := clampf(at - b[0], 0.0, MAX_EXTRAPOLATION) if a[0] == b[0] else 0.0
@@ -246,3 +334,42 @@ func remote_view(other: int, at: float) -> Protocol.RemoteView:
 	v.yaw = lerp_angle(ra.yaw, rb.yaw, w)
 	v.pitch = lerpf(ra.pitch, rb.pitch, w)
 	return v
+
+
+# --- Traiettorie, per gli effetti ---
+
+enum Impact { NONE, WALL, PLAYER }
+
+
+## Dove finisce ogni pallino di un colpo su ciò che si vede adesso: Array di {to, kind, normal, id}.
+## Solo disegno: per i propri colpi è una previsione, i danni li decide il server.
+func trace(shot: Shot, at := render_tick()) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var bodies := [] ## [id, piedi, basso]
+	for other: int in _remotes:
+		var v := remote_view(other, at)
+		if other != shot.player and not v.dead and not v.protected:
+			bodies.append([other, v.pos, v.low()])
+	if shot.player != id and not state.dead:
+		bodies.append([id, state.pos, state.low()])
+	for k in cfg.weapons[shot.weapon].pellets:
+		var dir := shot.direction(k)
+		var end := shot.origin + dir * WeaponDef.RANGE
+		var o := {"to": end, "kind": Impact.NONE, "normal": -dir, "id": 0}
+		var wall := sim.world.ray(shot.origin, end)
+		if not wall.is_empty():
+			o.to = wall.position
+			o.normal = wall.normal
+			# I confini sono invisibili: fermano il colpo senza lasciare segni.
+			if PhysicsServer3D.body_get_collision_layer(wall.rid) == SimWorld.LAYER_SOLID:
+				o.kind = Impact.WALL
+		# Dei colpi altrui si sa già quali pallini hanno ferito qualcuno.
+		if shot.player == id or shot.hits & 1 << k:
+			var best := shot.origin.distance_to(o.to)
+			for b: Array in bodies:
+				var h := HitZones.hit(shot.origin, dir, b[1], b[2], cfg)
+				if h.x < best:
+					best = h.x
+					o = {"to": shot.origin + dir * best, "kind": Impact.PLAYER, "normal": -dir, "id": b[0]}
+		out.append(o)
+	return out

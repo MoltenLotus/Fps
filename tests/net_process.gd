@@ -44,7 +44,7 @@ func _initialize() -> void:
 				emit("port_busy")
 				quit(3)
 				return
-			server = GameServer.new([net] as Array[Transport])
+			server = GameServer.new([net] as Array[Transport], int(opt.get("bots", "0")))
 			emit("listening")
 		"client":
 			var net := ENetClient.new()

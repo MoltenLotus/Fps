@@ -557,9 +557,9 @@ func test_partita_piena_e_versione() -> void:
 	lan.run(20)
 	check(ninth.end_reason == GameClient.End.FULL, "il nono: Partita piena")
 	check(old.end_reason == GameClient.End.VERSION, "versione diversa rifiutata")
-	# Le versioni 2 e 3, già consegnate, hanno regole di movimento diverse.
-	check(Protocol.VERSION == 4, "versione di rete 4")
-	for v: int in [2, 3]:
+	# Le versioni già consegnate hanno regole o messaggi diversi.
+	check(Protocol.VERSION == 5, "versione di rete 5")
+	for v: int in [2, 3, 4]:
 		var delivered := lan.join(0, 0, 0, v)
 		lan.run(20)
 		check(delivered.end_reason == GameClient.End.VERSION, "versione %d rifiutata con il suo motivo" % v)
@@ -717,4 +717,329 @@ func test_pc_lento() -> void:
 		lan.server.tick()
 	check(c.status == P, "resta collegato")
 	check(corr.percentile(0.95) <= 0.1 and corr.top() <= 0.5, "correzioni a 20 fps: 95%% %.3f, max %.3f" % [corr.percentile(0.95), corr.top()])
+	lan.close()
+
+
+# --- Parte 2: colpi con rete disturbata (R24, R25, R34 e casi limite) ---
+
+const FIRE := PlayerCmd.FIRE
+const AIM := PlayerCmd.AIM
+
+
+## Bersaglio che corre a 7,5 m/s lungo X, avanti e indietro, nella corsia libera dietro la zona coperta.
+class Runner:
+	var side := 1.0
+
+	func next(s: PlayerState) -> PlayerCmd:
+		if absf(s.pos.x) > 11.0:
+			side = -signf(s.pos.x)
+		return PlayerCmd.make(Vector2(0, 1), -PI * 0.5 * side, 0, PlayerCmd.SPRINT)
+
+
+## Chi spara mira al centro del busto mostrato; si confronta il giudizio del suo schermo con le
+## conferme del server. Restituisce [a segno sul client, confermati, danni non previsti].
+func _confirmed(rtt: float, jitter: float, loss: float, weapon: int, ticks: int, seed_: int) -> Array:
+	var lan := Lan.new()
+	for i in 2:
+		lan.join(rtt, jitter, loss)
+		lan.ends[i].up.rng.seed = seed_ + i
+		lan.ends[i].down.rng.seed = seed_ + i + 50
+	lan.server.cfg.kills_to_win = 1000
+	lan.server.cfg.max_hp = 250
+	lan.run(60)
+	var a := lan.clients[0]
+	var b := lan.clients[1]
+	var runner := Runner.new()
+	var fast := [0]
+	var predicted := {}
+	var confirmed := {}
+	a.fired.connect(func(shot: Shot) -> void:
+		for o in a.trace(shot, roundf(a.render_tick() * 8.0) / 8.0):
+			if o.kind == GameClient.Impact.PLAYER:
+				predicted[shot.number] = lan.server.tick_count)
+	a.hit_confirmed.connect(func(h: Protocol.Hit) -> void: confirmed[h.number] = true)
+	lan.player(a).state.pos = Vector3(0, 0.01, 6)
+	lan.player(b).state.pos = Vector3(0, 0.01, -2)
+	lan.run(ticks, func(k: int, c: GameClient) -> PlayerCmd:
+		if k == 1:
+			return runner.next(c.state)
+		var v := a.remote_view(b.id, a.render_tick() + 1.0)
+		var fire := FIRE if c.state.prev_buttons & FIRE == 0 or c.cfg.weapons[weapon].automatic else 0
+		return Duel.look(c.state, c.cfg, v.pos + HitZones.chest(v.low(), c.cfg), fire | AIM, Vector2.ZERO, weapon + 1),
+		func() -> void:
+			# Bersaglio sempre vivo e colpibile: qui si misura solo la compensazione.
+			lan.player(b).hp = 250
+			fast[0] += int(lan.player(b).state.horizontal_speed() > 7.4))
+	check(fast[0] > ticks * 0.8, "bersaglio in corsa a 7,5 m/s per %d passi su %d" % [fast[0], ticks])
+	lan.run(60)
+	var good := 0
+	for n: int in predicted:
+		good += int(confirmed.has(n))
+	var extra := 0
+	for n: int in confirmed:
+		extra += int(not predicted.has(n))
+	lan.close()
+	return [predicted.size(), good, extra]
+
+
+func test_r24_colpi_confermati() -> void:
+	var total := [0, 0, 0]
+	for weapon: int in [0, 1, 2]:
+		for seed_: int in [1, 2]:
+			var r := _confirmed(100.0, 10.0, 0.02, weapon, 1800, seed_ * 100)
+			for i in 3:
+				total[i] += r[i]
+			check(r[0] >= 15 and r[1] >= r[0] * 0.95, "arma %d: confermati %d su %d" % [weapon, r[1], r[0]])
+	note("100 ms ± 10, 2%%: confermati %d colpi su %d (%.1f%%), %d non previsti" % [total[1], total[0], 100.0 * total[1] / total[0], total[2]])
+	var local := _confirmed(0.0, 0.0, 0.0, 0, 1200, 7)
+	check(local[0] > 100 and local[1] == local[0], "chi ospita o gioca da solo: confermati %d su %d" % [local[1], local[0]])
+	var limit := _confirmed(130.0, 0.0, 0.0, 0, 1200, 7)
+	check(limit[1] >= limit[0] * 0.95, "130 ms: ancora dritto sul bersaglio (%d su %d)" % [limit[1], limit[0]])
+
+
+## Istanti dichiarati falsi: mai nel futuro, mai oltre 300 ms, mai all'indietro.
+func test_r24_istante_falso() -> void:
+	var lan := Lan.new()
+	var c := lan.join()
+	lan.join()
+	lan.run(100)
+	var p := lan.player(c)
+	var now := lan.server.tick_count
+	for d: Array in [[-5.0, now], [-4000.0, now], [3.0, now - 3.0], [17.5, now - 17.5], [18.5, now - 18.0], [3000.0, now - 18.0]]:
+		p.last_shown = 0.0
+		var cmd := PlayerCmd.new()
+		cmd.shown = roundi((now - d[0]) * 8) & 0xFFFF
+		near(lan.server._shown_at(p, cmd), d[1], 0.0, "dichiarati %s passi fa" % d[0])
+	p.last_shown = now - 4.0
+	var back := PlayerCmd.new()
+	back.shown = (now - 10) * 8 & 0xFFFF
+	near(lan.server._shown_at(p, back), now - 4.0, 0.0, "mai prima di uno già dichiarato")
+	lan.close()
+
+
+## Lo storico riporta le pose di allora, ma mai chi è ricomparso nel frattempo.
+func test_r24_storico() -> void:
+	var lan := Lan.new()
+	lan.join()
+	var b := lan.join()
+	lan.run(60)
+	var p := lan.player(b)
+	var seen := {}
+	lan.run(40, func(k: int, _c: GameClient) -> PlayerCmd: return PlayerCmd.make(F, PI if lan.server.tick_count % 40 < 20 else 0.0, 0, S) if k == 1 else PlayerCmd.new(),
+		func() -> void: seen[lan.server.tick_count] = p.state.pos)
+	var now := lan.server.tick_count
+	for ago in range(0, 19):
+		check(lan.server.combat.pose_at(p, now - ago, now).pos.distance_to(seen[now - ago]) < 0.03, "%d passi fa" % ago)
+	var shot := Shot.new()
+	shot.player = 1
+	shot.weapon = 2
+	shot.origin = seen[now - 12] + Vector3(0, 1, 5)
+	p.protection = 0
+	check(lan.server.combat.resolve(shot, now - 12, lan.server.players, now).size() == 1, "colpito dov'era")
+	p.protection = 5
+	check(lan.server.combat.resolve(shot, now - 12, lan.server.players, now).is_empty(), "protetto adesso")
+	p.protection = 0
+	p.state.dead = true
+	check(lan.server.combat.resolve(shot, now - 12, lan.server.players, now).is_empty(), "morto adesso")
+	p.state.dead = false
+	p.state.teleports += 1
+	check(lan.server.combat.resolve(shot, now - 12, lan.server.players, now).is_empty(), "dov'era prima di ricomparire")
+	lan.close()
+
+
+## A parità di comando elaborato lo stato dell'arma coincide in tutti i passi, e ogni colpo
+## predetto si mostra una volta sola.
+func test_r25_munizioni_coincidenti() -> void:
+	var lan := Lan.new()
+	var drivers: Array[MixedDriver] = []
+	var shown := []
+	for i in 3:
+		lan.join(100.0, 10.0, 0.02)
+		drivers.append(MixedDriver.new(60 + i))
+		shown.append([])
+		lan.clients[i].fired.connect(func(s: Shot) -> void: shown[i].append(s.number))
+	lan.server.cfg.max_hp = 250
+	lan.run(60)
+	var compared := [0]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2
+	lan.run(3600, func(k: int, c: GameClient) -> PlayerCmd:
+		var cmd := drivers[k].next(c.state)
+		cmd.buttons |= rng.randi() & (FIRE | AIM) | (PlayerCmd.RELOAD if rng.randi() % 150 == 0 else 0) if c._seq % 9 < 4 else FIRE
+		cmd.weapon = rng.randi_range(1, 3) if rng.randi() % 400 == 0 else 0
+		return cmd,
+		func() -> void:
+			for c in lan.clients:
+				var p := lan.player(c)
+				p.hp = 250 # Nessuna morte nel mezzo.
+				var mine := c.predicted_at(p.last_seq)
+				if mine != null and mine.teleports == p.state.teleports:
+					compared[0] += 1
+					if not mine.nearly_equals(p.state):
+						check(false, "passo %d: arma %d/%d, usati %x/%x, colpo %d/%d, ricarica %d/%d" % [lan.server.tick_count, mine.weapon, p.state.weapon,
+								mine.used, p.state.used, mine.shots, p.state.shots, mine.reload, p.state.reload]))
+	check(compared[0] > 9000, "confronti %d" % compared[0])
+	for k in 3:
+		check(shown[k].size() > 100 and shown[k] == range(shown[k][0], shown[k][0] + shown[k].size()), "client %d: %d colpi, tutti una volta" % [k, shown[k].size()])
+	lan.close()
+
+
+## Con correzioni vere (perdita del 70%) nessun colpo si rivede.
+func test_r25_colpi_mai_ripetuti() -> void:
+	var lan := Lan.new()
+	var c := lan.join(100.0, 30.0, 0.7)
+	lan.join()
+	lan.run(200)
+	var numbers := []
+	c.fired.connect(func(s: Shot) -> void: numbers.append(s.number))
+	var d := MixedDriver.new(8)
+	lan.run(2400, func(k: int, cl: GameClient) -> PlayerCmd:
+		if k == 1:
+			return PlayerCmd.new()
+		var cmd := d.next(cl.state)
+		cmd.buttons |= FIRE if cl._seq % 50 < 30 else 0
+		return cmd)
+	check(c.replayed > 0, "correzioni avvenute")
+	var unique := {}
+	for n: int in numbers:
+		unique[n] = true
+	check(numbers.size() > 100 and unique.size() == numbers.size(), "%d colpi mostrati, %d diversi" % [numbers.size(), unique.size()])
+	lan.close()
+
+
+## Client truccato che manda comandi di sparo a raffica, a tratti o in ritardo.
+func test_cadenza_non_aggirabile() -> void:
+	for w: int in [0, 1, 2]:
+		for pattern in 3:
+			var lan := Lan.new()
+			var r := RawClient.new(lan)
+			r.player.state.weapon = w
+			var def := lan.server.cfg.weapons[w]
+			var times := []
+			var last := r.player.state.shots
+			for i in 900:
+				var count: int = [3 if i % 3 == 0 else 0, 2 if i % 3 == 0 else 1, 12 if i % 40 == 39 else 0][pattern]
+				for k in count:
+					r.send(FIRE if def.automatic or r.seq % 2 else 0)
+				r.tick()
+				for n in r.player.state.shots - last:
+					times.append(i)
+				last = r.player.state.shots
+			check(times.size() > 4, "arma %d, schema %d: ha sparato" % [w, pattern])
+			for i in times.size():
+				for j in range(i, times.size()):
+					var possible: int = (times[j] - times[i] + 15) / def.interval_ticks + 1
+					if j - i + 1 > possible:
+						check(false, "arma %d, schema %d: %d colpi in %d passi" % [w, pattern, j - i + 1, times[j] - times[i]])
+						break
+			# Caricatore: mai più colpi di fila di quanti ne contiene senza il tempo di ricarica.
+			for i in range(def.magazine, times.size()):
+				check(times[i] - times[i - def.magazine] >= def.reload_ticks - 15, "arma %d: ricarica rispettata" % w)
+			lan.close()
+
+
+func test_comandi_assenti_sparando() -> void:
+	var lan := Lan.new()
+	var c := lan.join()
+	lan.run(30)
+	var p := lan.player(c)
+	var hold := func(_k: int, _c: GameClient) -> PlayerCmd: return PlayerCmd.make(Vector2.ZERO, 0, 0, FIRE)
+	lan.run(20, hold)
+	lan.run(18, func(_k: int, _c: GameClient) -> PlayerCmd: return null)
+	var n := p.state.shots
+	lan.run(40, func(_k: int, _c: GameClient) -> PlayerCmd: return null)
+	check(p.state.shots == n, "oltre 250 ms l'arma tace")
+	lan.run(20, hold)
+	check(p.state.shots > n, "al ritorno l'automatica riprende")
+	# Con un'arma a colpo singolo il tasto ancora tenuto non vale.
+	p.state.weapon = 1
+	p.state.used = 0
+	lan.run(20)
+	lan.run(10, hold)
+	n = p.state.shots
+	lan.run(80, func(_k: int, _c: GameClient) -> PlayerCmd: return null)
+	lan.run(30, hold)
+	check(p.state.shots == n, "nessuna nuova pressione")
+	lan.close()
+
+
+## Otto umani che sparano sempre: traffico e un solo pacchetto per aggiornamento.
+func test_r34_traffico() -> void:
+	for w: int in [0, 1]:
+		var lan := Lan.new()
+		var drivers: Array[MixedDriver] = []
+		for i in 8:
+			lan.join(100.0, 10.0, 0.02)
+			drivers.append(MixedDriver.new(800 + i))
+		lan.run(60)
+		for e: MemoryLink.ClientEnd in lan.ends:
+			e.bytes_up = 0
+			e.bytes_down = 0
+			e.packets_down = 0
+		lan.run(1200, func(k: int, c: GameClient) -> PlayerCmd:
+			var cmd := drivers[k].next(c.state)
+			cmd.weapon = w + 1
+			cmd.buttons |= FIRE if w == 0 or c._seq % 2 else 0
+			return cmd)
+		var up := 0.0
+		var down := 0.0
+		for e: MemoryLink.ClientEnd in lan.ends:
+			up = maxf(up, (e.bytes_up + 1200 * 44) * 8 / 20000.0)
+			down = maxf(down, (e.bytes_down + e.packets_down * 44) * 8 / 20000.0)
+		check(up < 256 and down < 256, "traffico %.0f/%.0f kbit/s" % [up, down])
+		note("8 giocatori che sparano sempre, arma %d: %.0f kbit/s in uscita, %.0f in entrata" % [w, up, down])
+		lan.close()
+	var size := Protocol.SNAPSHOT_HEAD + 7 * Protocol.REMOTE_BYTES + 8 * Protocol.SCORE_BYTES
+	check(size <= 400, "aggiornamento di %d byte" % size)
+	check(6 + 8 * PlayerCmd.BYTES == 86, "comandi di 86 byte")
+
+
+## Gli stessi eventi attraverso ENet vero, con un intermediario UDP che perde il 20% dei pacchetti.
+func test_eventi_con_enet() -> void:
+	var port := Procs.free_port()
+	var via := Procs.free_port()
+	var net := ENetServer.new()
+	check(net.listen(port, "127.0.0.1") == OK, "in ascolto")
+	var server := GameServer.new([net] as Array[Transport])
+	var relay := UdpRelay.new(via, port, 40.0, 10.0, 0.2)
+	var clients: Array[GameClient] = []
+	for i in 2:
+		var e := ENetClient.new()
+		e.open("127.0.0.1", via)
+		clients.append(GameClient.new(e))
+	var numbers := []
+	clients[1].remote_fired.connect(func(s: Shot) -> void: numbers.append(s.number))
+	var start := -1
+	for i in 420:
+		relay.pump()
+		if start < 0 and clients.all(func(c: GameClient) -> bool: return c.ready):
+			start = i
+		for k in 2:
+			clients[k].tick(PlayerCmd.make(Vector2.ZERO, 0, 0, FIRE if k == 0 and start >= 0 and i > start + 30 and i < 300 else 0))
+		server.tick()
+		await tree.create_timer(0.008).timeout
+	check(start >= 0, "entrati nonostante le perdite")
+	if start >= 0:
+		var shots: int = server.players[clients[0].id].state.shots
+		check(shots > 10 and numbers == range(1, shots + 1), "%d colpi, arrivati una volta e in ordine: %s" % [shots, numbers])
+	for c in clients:
+		c.leave()
+	server.close()
+
+
+## A 20 fotogrammi al secondo stessa cadenza, nessun colpo perso o doppio.
+func test_pc_lento_sparando() -> void:
+	var lan := Lan.new()
+	var c := lan.join(100.0, 10.0, 0.02)
+	lan.run(60)
+	var numbers := []
+	c.fired.connect(func(s: Shot) -> void: numbers.append(s.number))
+	for i in 210:
+		lan.link.now_ms += 1000.0 / 60.0
+		if i % 3 == 0:
+			for k in 3:
+				c.tick(PlayerCmd.make(Vector2.ZERO, 0, 0, FIRE if i < 150 else 0))
+		lan.server.tick()
+	check(numbers == range(1, 26), "25 colpi in 2,5 s, ognuno una volta: %s" % [numbers])
+	check(lan.player(c).state.shots == 25, "gli stessi sul server (%d)" % lan.player(c).state.shots)
 	lan.close()

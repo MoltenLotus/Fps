@@ -4,7 +4,7 @@ extends RefCounted
 
 enum Mode { GROUND, AIR, SLIDE, WALL }
 
-const BYTES := 75
+const BYTES := 111
 
 var pos := Vector3.ZERO ## Piedi
 var vel := Vector3.ZERO
@@ -35,6 +35,26 @@ var teleports := 0
 var jet_prepaid := 0 ## Passi di spinta già pagati dal costo di accensione.
 var slide_buffer := 0 ## Per quanto vale ancora un tocco di "abbassati" fatto in volo.
 var land_grace := 0 ## Atterraggio adatto a scivolare: per quanto vale ancora una pressione.
+
+# Vita: la decide il server. Vita e protezione viaggiano a parte, così un danno non cambia lo stato.
+var dead := false ## Morto: i comandi non hanno effetto.
+var frozen := false ## Partita finita: idem.
+
+# Arma. Ogni giocatore le ha tutte: colpi usati e attese sono un byte per arma dentro un intero.
+var id := 0 ## Identificativo del giocatore: serve alla dispersione ripetibile.
+var weapon := 0
+var used := 0 ## Colpi già sparati dal caricatore di ogni arma: 0 = tutti pieni.
+var cool := 0 ## Passi prima del prossimo colpo, per ogni arma.
+var shots := 0 ## Numero progressivo del colpo, 0..65535.
+var reload := 0 ## Passi alla fine della ricarica, 0 = nessuna.
+var draw := 0 ## Passi alla fine del cambio arma.
+var raise := 0 ## Passi per alzare l'arma uscendo dallo sprint a terra.
+var aim := 0 ## Avanzamento della mira, fino a WeaponDef.aim_ticks.
+var recoil := Vector2.ZERO ## Gradi: x di lato (positivo a sinistra, come yaw), y verso l'alto.
+var recoil_wait := 0
+var fire_buffer := 0 ## Per quanto vale ancora una pressione dello sparo.
+var fire_lock := false ## Sparo tenuto da prima di ricomparire: va rilasciato.
+var sprint_hold := 0 ## Passi prima che lo sprint riprenda dopo sparo e mira.
 
 
 func copy() -> PlayerState:
@@ -70,6 +90,36 @@ func assign(o: PlayerState) -> void:
 	sprint_flight = o.sprint_flight
 	slide_buffer = o.slide_buffer
 	land_grace = o.land_grace
+	dead = o.dead
+	frozen = o.frozen
+	id = o.id
+	weapon = o.weapon
+	used = o.used
+	cool = o.cool
+	shots = o.shots
+	reload = o.reload
+	draw = o.draw
+	raise = o.raise
+	aim = o.aim
+	recoil = o.recoil
+	recoil_wait = o.recoil_wait
+	fire_buffer = o.fire_buffer
+	fire_lock = o.fire_lock
+	sprint_hold = o.sprint_hold
+
+
+## Colpi rimasti nel caricatore di un'arma.
+func ammo(cfg: GameConfig, w := weapon) -> int:
+	return cfg.weapons[w].magazine - (used >> w * 8 & 0xFF)
+
+
+## Corpo basso: abbassato o in scivolata.
+func low() -> bool:
+	return crouched or mode == Mode.SLIDE
+
+
+func eyes(cfg: GameConfig) -> Vector3:
+	return pos + Vector3(0, cfg.crouch_eye if crouched else cfg.stand_eye, 0)
 
 
 func horizontal_speed() -> float:
@@ -81,12 +131,18 @@ func at_rest() -> bool:
 	return mode == Mode.GROUND and vel == Vector3.ZERO and fuel == 1.0
 
 
-## Riporta il giocatore fermo in un punto di partenza, con carburante pieno.
+## Riporta il giocatore fermo in un punto di partenza, con carburante e caricatori pieni e
+## l'ultima arma usata. I tasti ancora tenuti non valgono come nuove pressioni.
 func respawn(at: Vector3) -> void:
-	var t := (teleports + 1) & 0xFF
-	assign(PlayerState.new())
-	pos = at
-	teleports = t
+	var s := PlayerState.new()
+	s.pos = at
+	s.teleports = (teleports + 1) & 0xFF
+	s.id = id
+	s.weapon = weapon
+	s.shots = shots
+	s.prev_buttons = prev_buttons
+	s.fire_lock = prev_buttons & PlayerCmd.FIRE != 0
+	assign(s)
 
 
 func nearly_equals(o: PlayerState) -> bool:
@@ -99,6 +155,12 @@ func nearly_equals(o: PlayerState) -> bool:
 			and teleports == o.teleports and jet_prepaid == o.jet_prepaid \
 			and slide_held == o.slide_held and sprint_flight == o.sprint_flight \
 			and slide_buffer == o.slide_buffer and land_grace == o.land_grace \
+			and dead == o.dead and frozen == o.frozen and id == o.id and weapon == o.weapon \
+			and used == o.used and cool == o.cool and shots == o.shots and reload == o.reload \
+			and draw == o.draw and raise == o.raise and aim == o.aim \
+			and recoil_wait == o.recoil_wait and fire_buffer == o.fire_buffer \
+			and fire_lock == o.fire_lock and sprint_hold == o.sprint_hold \
+			and recoil.distance_squared_to(o.recoil) < 1e-6 \
 			and pos.distance_squared_to(o.pos) < 1e-8 and vel.distance_squared_to(o.vel) < 1e-6 \
 			and absf(fuel - o.fuel) < 1e-4 and absf(takeoff_speed - o.takeoff_speed) < 1e-3 \
 			and last_wall_n.distance_squared_to(o.last_wall_n) < 1e-6 \
@@ -107,25 +169,32 @@ func nearly_equals(o: PlayerState) -> bool:
 
 func write(buf: PackedByteArray, at: int) -> void:
 	var f := [pos.x, pos.y, pos.z, vel.x, vel.y, vel.z, fuel, takeoff_speed,
-			last_wall_n.x, last_wall_n.y, last_wall_n.z, last_wall_d, wall_n.x, wall_n.y, wall_n.z]
-	for i in 15:
+			last_wall_n.x, last_wall_n.y, last_wall_n.z, last_wall_d, wall_n.x, wall_n.y, wall_n.z,
+			recoil.x, recoil.y]
+	for i in 17:
 		buf.encode_float(at + i * 4, f[i])
-	var b := [mode, int(crouched) | int(jet_on) << 1 | int(sprinting) << 2 | int(slide_held) << 3 | int(sprint_flight) << 4, prev_buttons, coyote,
+	var b := [mode, int(crouched) | int(jet_on) << 1 | int(sprinting) << 2 | int(slide_held) << 3 | int(sprint_flight) << 4
+			| int(dead) << 5 | int(frozen) << 6 | int(fire_lock) << 7, prev_buttons, coyote,
 			jump_buffer, recharge_wait, slide_ticks, slide_cooldown, wall_ticks, wall_coyote,
-			wall_runs, teleports, jet_prepaid, slide_buffer, land_grace]
-	for i in 15:
-		buf.encode_u8(at + 60 + i, b[i])
+			wall_runs, teleports, jet_prepaid, slide_buffer, land_grace,
+			id, weapon, draw, raise, aim, recoil_wait, fire_buffer, sprint_hold]
+	for i in 23:
+		buf.encode_u8(at + 68 + i, b[i])
+	buf.encode_u16(at + 91, shots)
+	buf.encode_u16(at + 93, reload)
+	buf.encode_s64(at + 95, used)
+	buf.encode_s64(at + 103, cool)
 
 
 ## Restituisce null se i valori non sono validi.
 static func read(buf: PackedByteArray, at: int) -> PlayerState:
 	var f := PackedFloat32Array()
-	for i in 15:
+	for i in 17:
 		var v := buf.decode_float(at + i * 4)
 		if not is_finite(v) or absf(v) > 10000.0:
 			return null
 		f.append(v)
-	if buf.decode_u8(at + 60) > Mode.WALL:
+	if buf.decode_u8(at + 68) > Mode.WALL or buf.decode_u8(at + 84) >= WeaponDef.MAX:
 		return null
 	var s := PlayerState.new()
 	s.pos = Vector3(f[0], f[1], f[2])
@@ -135,24 +204,40 @@ static func read(buf: PackedByteArray, at: int) -> PlayerState:
 	s.last_wall_n = Vector3(f[8], f[9], f[10])
 	s.last_wall_d = f[11]
 	s.wall_n = Vector3(f[12], f[13], f[14])
-	s.mode = buf.decode_u8(at + 60) as Mode
-	var flags := buf.decode_u8(at + 61)
+	s.mode = buf.decode_u8(at + 68) as Mode
+	var flags := buf.decode_u8(at + 69)
 	s.crouched = flags & 1 != 0
 	s.jet_on = flags & 2 != 0
 	s.sprinting = flags & 4 != 0
 	s.slide_held = flags & 8 != 0
 	s.sprint_flight = flags & 16 != 0
-	s.prev_buttons = buf.decode_u8(at + 62)
-	s.coyote = buf.decode_u8(at + 63)
-	s.jump_buffer = buf.decode_u8(at + 64)
-	s.recharge_wait = buf.decode_u8(at + 65)
-	s.slide_ticks = buf.decode_u8(at + 66)
-	s.slide_cooldown = buf.decode_u8(at + 67)
-	s.wall_ticks = buf.decode_u8(at + 68)
-	s.wall_coyote = buf.decode_u8(at + 69)
-	s.wall_runs = buf.decode_u8(at + 70)
-	s.teleports = buf.decode_u8(at + 71)
-	s.jet_prepaid = buf.decode_u8(at + 72)
-	s.slide_buffer = buf.decode_u8(at + 73)
-	s.land_grace = buf.decode_u8(at + 74)
+	s.dead = flags & 32 != 0
+	s.frozen = flags & 64 != 0
+	s.fire_lock = flags & 128 != 0
+	s.prev_buttons = buf.decode_u8(at + 70)
+	s.coyote = buf.decode_u8(at + 71)
+	s.jump_buffer = buf.decode_u8(at + 72)
+	s.recharge_wait = buf.decode_u8(at + 73)
+	s.slide_ticks = buf.decode_u8(at + 74)
+	s.slide_cooldown = buf.decode_u8(at + 75)
+	s.wall_ticks = buf.decode_u8(at + 76)
+	s.wall_coyote = buf.decode_u8(at + 77)
+	s.wall_runs = buf.decode_u8(at + 78)
+	s.teleports = buf.decode_u8(at + 79)
+	s.jet_prepaid = buf.decode_u8(at + 80)
+	s.slide_buffer = buf.decode_u8(at + 81)
+	s.land_grace = buf.decode_u8(at + 82)
+	s.recoil = Vector2(f[15], f[16])
+	s.id = buf.decode_u8(at + 83)
+	s.weapon = buf.decode_u8(at + 84)
+	s.draw = buf.decode_u8(at + 85)
+	s.raise = buf.decode_u8(at + 86)
+	s.aim = buf.decode_u8(at + 87)
+	s.recoil_wait = buf.decode_u8(at + 88)
+	s.fire_buffer = buf.decode_u8(at + 89)
+	s.sprint_hold = buf.decode_u8(at + 90)
+	s.shots = buf.decode_u16(at + 91)
+	s.reload = buf.decode_u16(at + 93)
+	s.used = buf.decode_s64(at + 95)
+	s.cool = buf.decode_s64(at + 103)
 	return s

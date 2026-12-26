@@ -17,6 +17,7 @@ class ClientEnd:
 	var down: NetSim
 	var bytes_up := 0
 	var bytes_down := 0
+	var packets_down := 0
 	var _closed := false
 	var _announced := false
 
@@ -66,6 +67,7 @@ func send(conn: int, data: PackedByteArray, reliable: bool) -> void:
 	if _server_side.has(conn):
 		var c: ClientEnd = _server_side[conn]
 		c.bytes_down += data.size()
+		c.packets_down += 1
 		c.down.push(now_ms, data, not reliable)
 
 

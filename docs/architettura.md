@@ -10,11 +10,12 @@ tastiera/pad ─ PlayerInput ─ PlayerCmd ─┬─ GameClient (predizione) ─
 
 | Cartella | Contenuto |
 |---|---|
-| `config/` | `GameConfig`: unico file con i valori [REG] |
-| `sim/` | `PlayerSim.step(stato, comando)`, stato, comando, mondo fisico, comandi registrati |
+| `config/` | valori [REG]: `GameConfig` (movimento, vita, partita, rete) e `WeaponDef` in `weapons.gd` (una riga per arma) |
+| `sim/` | `PlayerSim.step(stato, comando)`, `WeaponSim` (arma), `Shot` (colpo e dispersione), `HitZones`, stato, comando, mondo fisico, comandi registrati |
 | `arena/` | `ArenaData` (geometria come dati) e `ArenaView` (disegno) |
 | `net/` | messaggi binari, trasporti in memoria ed ENet, rete disturbata simulata |
-| `game/` | `GameServer`, `GameClient`, `Session` (solo, ospita, entra) |
+| `game/` | `GameServer`, `Combat` (compensazione e colpi), `GameClient`, `Session` (solo, ospita, entra) |
+| `bots/` | `BotBrain` (decide) e `BotView` (percepisce); vivono solo sul server |
 | `client/` | applicazione, menu, HUD, input, telecamera, sagome |
 | `tests/` | suite, processi di prova, intermediario UDP, schermate |
 
@@ -28,18 +29,62 @@ tastiera/pad ─ PlayerInput ─ PlayerCmd ─┬─ GameClient (predizione) ─
 - Jetpack: l'accensione scala subito il 10% e copre i primi 0,1 s di spinta; il pieno dura 1,0 s in tutto.
 
 ## Rete
-- **Client verso server**: solo comandi di 7 byte (pulsanti, movimento, sguardo) con numero di sequenza. Ogni pacchetto ripete gli ultimi 8: per perderne uno devono sparire 8 pacchetti di fila.
+- **Client verso server**: solo comandi di 10 byte (pulsanti e arma richiesta, movimento, sguardo, istante mostrato) con numero di sequenza. Ogni pacchetto ripete gli ultimi 8: per perderne uno devono sparire 8 pacchetti di fila.
 - **Server**: esegue un comando per passo, con una coda di 2 contro le variazioni di latenza. Chi invia di più non va più veloce. Per ogni giocatore conta di quanti passi il suo tempo è indietro dal primo comando eseguito: fino a 15 (250 ms) si recuperano; oltre, il server esegue i passi mancanti con comandi rilasciati e scarta i comandi che arrivano dopo per quei passi. Un tasto rimasto premuto non vale come nuova pressione quando i comandi riprendono.
 - **Recupero dopo uno scatto**: il server comunica a ogni giocatore di quanti passi è indietro. Se il ritardo dura mezzo secondo il client esegue e invia un passo in più ogni 10, senza superare quel ritardo, finché si azzera; la telecamera distribuisce lo spostamento in più sui fotogrammi seguenti. Un client truccato non ci guadagna: il server esegue comunque al massimo i passi di cui il giocatore è indietro.
-- **Server verso client**: 30 volte al secondo lo stato completo del proprio giocatore e una vista ridotta degli altri.
+- **Server verso client**: 30 volte al secondo lo stato completo del proprio giocatore, vita e protezione, una vista ridotta degli altri, fase, tempo e classifica (294 byte con 8 partecipanti). Gli eventi viaggiano a parte, affidabili.
 - **Riconciliazione**: il client confronta lo stato ricevuto con quello previsto per lo stesso comando. Se differiscono riparte da quello del server e riesegue i comandi in sospeso.
 - **Remoti**: interpolati 100 ms nel passato.
 - **Difese**: lunghezza e contenuto di ogni messaggio verificati, solo interi nei comandi, nessun oggetto deserializzato, espulsione dopo 2 s di abuso.
 - "Gioca da solo" usa lo stesso server con un trasporto in memoria: nessuna porta aperta.
 
-`Protocol.VERSION` va aumentata a ogni modifica dei messaggi, di `PlayerState` o delle regole di movimento.
+`Protocol.VERSION` va aumentata a ogni modifica dei messaggi, di `PlayerState` o delle regole di movimento e di sparo.
+
+## Armi
+- `WeaponDef.ROWS` è l'elenco delle armi: una riga in più basta (massimo 8). `GameConfig.weapons` è la tabella in uso; il server la manda all'ingresso, con nome, `model` e `sound`, e il client la accetta solo se ogni valore sta nei limiti di `WeaponDef.FIELDS`. Chi disegna usa modello e suoni predefiniti se la chiave è vuota o sconosciuta.
+- `PlayerSim.step()` chiama `WeaponSim.begin()` (tempi, cambio, sprint sospeso), muove il giocatore, poi `WeaponSim.finish()` fa partire il colpo dal punto raggiunto. Dopo il passo `sim.shot` contiene il colpo, o null, e `sim.dry` lo scatto a vuoto.
+- Lo stato dell'arma è in `PlayerState`: `weapon`, `ammo(cfg)`, `reload` e `draw` (passi mancanti), `aim`, `recoil` (gradi: x verso sinistra, y in alto). `used` conta i colpi già sparati, così zero vuol dire caricatori pieni; `cool` ha un'attesa per arma, quindi cambiare arma e tornare non salta la cadenza.
+- `WeaponSim.spread(stato, cfg)` dà l'apertura reale in gradi (mirino), `WeaponSim.aim_amount()` la mira da 0 a 1 (zoom). La visuale deve sommare `recoil` allo sguardo solo nel disegno: `yaw + recoil.x`, `pitch + recoil.y`, limitato a ±89°. Nei comandi va lo sguardo senza rinculo.
+- `Shot.direction(pallino)` è ripetibile: dipende da giocatore, arma, numero del colpo e pallino.
+- `HitZones.head(basso, cfg)` e `chest()` danno i centri delle zone dai piedi, `hit()` l'incrocio con un raggio; `RemoteView.low()` dice se il corpo è basso.
+- Dall'uscita dallo sprint prima si alza l'arma e poi avanza la mira. L'arma si sceglie con `PlayerCmd.weapon` = indice + 1 per un passo; 0 = nessuna richiesta.
+
+## Partita
+- Partecipanti = umani + bot, tutti in `GameServer.players`. Umani dagli identificativi bassi, bot da quelli alti; il numero nel nome si conta a parte ("Giocatore 1", "Bot 1").
+- Ordine di un passo del server: tempi di vita e ricomparse, messaggi, posti dei bot, decisioni di tutti i bot, movimento e spari, colpi e danni tutti insieme, fase della partita, invio.
+- Fasi (`Protocol.Phase`): `TRAINING` con un solo partecipante, `PLAYING`, `OVER` (classifica). L'arrivo del secondo partecipante apre una partita nuova: punteggi a zero e tutti ricompaiono.
+- In `PlayerState` ci sono solo `dead` e `frozen`: la simulazione ignora i comandi. Vita, protezione e attesa di ricomparsa stanno in `Protocol.Vitals`, fuori dallo stato predetto: un danno non fa rieseguire i comandi in sospeso.
+
+## Compensazione
+- `PlayerCmd.shown` è l'istante del server mostrato, in ottavi di passo su 16 bit. Lo riempie `GameClient` da `client.shown`, scritto da `GameView` a ogni fotogramma con l'istante usato per le sagome; senza disegno vale `render_tick()`.
+- `Combat` conserva le pose degli ultimi 300 ms agli stessi passi degli aggiornamenti e le interpola come il client. L'istante si limita: mai futuro, mai più vecchio di `REWIND_MAX`, mai prima di uno già dichiarato. Chi ora è morto o protetto, o è ricomparso dopo quell'istante, non si colpisce. I bot sparano sulle posizioni attuali.
+
+## Bot
+- `GameServer.new(trasporti, bot, difficoltà, seme)`, `Session.solo(bot, difficoltà, seme)`, `Session.hosting(porta, bot, difficoltà, seme)`. Nelle sessioni il seme 0 ne sceglie uno a caso.
+- A ogni passo il server chiama `BotBrain.think(vista) -> PlayerCmd` per tutti i bot, prima di muovere qualcuno, ed esegue il comando con la stessa simulazione. Niente `GameClient`, rete o predizione.
+- `BotBrain.create(difficoltà, seme)` è il punto in cui nascono i cervelli; le prove possono sostituirlo con `server.brain_factory`. Il caso si prende solo da `rng`.
+- **Confine della lealtà**: il cervello riceve solo la `BotView`. Pubblici: passo, stato proprio, vita propria, valori di gioco, geometria. `_server`, `_on_shot()`, `_on_damage()` e `_on_respawn()` sono riservati alla vista, che deve trasformarli in ciò che si vede o si sente davvero.
+- Ora il cervello è un segnaposto che sta fermo, e il menu non chiede ancora i bot.
+- `tests/support/duel.gd` mette in campo partecipanti comandati dalla prova con questo stesso aggancio.
+
+## Eventi per il client
+Ogni segnale di `GameClient` esce una volta sola.
+
+| Segnale | Quando |
+|---|---|
+| `fired(Shot)` | proprio colpo, nello stesso passo; mai ripetuto dalle riconciliazioni |
+| `dry_fired` | sparo premuto mentre si ricarica |
+| `remote_fired(Shot)` | colpo altrui, quando la sagoma mostrata arriva a quell'istante; `hits` dice quali pallini hanno ferito |
+| `hit_confirmed(Protocol.Hit)` | proprio colpo a segno: vittima, danno, testa, mortale |
+| `damaged(Protocol.Damage)` | danno subito, con la posizione di chi ha sparato |
+| `killed(Protocol.Kill)` | ogni uccisione, a tutti; `killer` 0 = caduta |
+| `match_changed(Protocol.MatchChange)` | cambio di fase, con i vincitori a fine partita |
+| `respawned` | propria ricomparsa |
+
+- Da leggere a ogni fotogramma: `state`, `vitals` (`hp`, `protection`, `respawn_in`), `phase`, `time_left` (passi), `scores` (già in ordine di classifica), `display_name(id)`.
+- `trace(colpo)` dà per ogni pallino il punto d'arrivo e se è parete, giocatore o nulla: serve a traccianti e impatti.
+- `RemoteView` porta anche `weapon`, `dead`, `protected`, `aiming`, `reloading`, `switching`. Una ricomparsa altrui si riconosce da `teleports` che cambia.
+- Sul server gli eventi si accumulano e partono con l'aggiornamento, in un solo messaggio affidabile per client.
 
 ## Come estendere
-- **Bot**: basta un `GameClient` collegato con `MemoryLink.connect_client()` e una funzione che produce `PlayerCmd`. `tests/support/mixed_driver.gd` è un esempio.
-- **Armi**: nuovi bit in `PlayerCmd.buttons`; lo stato dell'arma va in `PlayerState`, il colpo si decide in `GameServer`. Per la compensazione della latenza servirà conservare le posizioni recenti dei giocatori sul server.
 - **Mappe**: un altro elenco di pezzi come `ArenaData.pieces()`.

@@ -23,6 +23,57 @@ func test_server_otto_giocatori() -> void:
 	lan.close()
 
 
+## R34: 8 umani che sparano sempre con il fucile a pompa, 5 minuti simulati. I comandi arrivano già
+## pronti, così si misura solo il server.
+func test_server_otto_fucili_a_pompa() -> void:
+	var link := MemoryLink.new()
+	var server := GameServer.new([link] as Array[Transport])
+	server.cfg.kills_to_win = 1000
+	var ends := []
+	var drivers: Array[MixedDriver] = []
+	for i in 8:
+		ends.append(link.connect_client())
+		ends[i].send(0, Protocol.hello(), true)
+		drivers.append(MixedDriver.new(700 + i))
+	server.tick()
+	server.tick()
+	var t := Stats.new()
+	for i in range(1, 18001):
+		link.now_ms += 1000.0 / 60.0
+		for k in 8:
+			var s: PlayerState = server.players[k + 1].state
+			var cmd := drivers[k].next(s)
+			# Mira al più vicino: i colpi devono andare a segno, non solo partire.
+			var best := 1000.0
+			for id: int in server.players:
+				var o: PlayerState = server.players[id].state
+				var d := s.pos.distance_to(o.pos)
+				if id != k + 1 and not o.dead and d < best:
+					best = d
+					var look := Duel.look(s, server.cfg, o.pos + Vector3(0, 1, 0))
+					cmd.pitch = look.pitch
+					if best < 8.0:
+						cmd.yaw = look.yaw
+			cmd.weapon = 2
+			cmd.buttons |= PlayerCmd.FIRE if i % 2 else 0
+			cmd.seq = i
+			cmd.shown = (server.tick_count - 12) * 8 & 0xFFFF
+			ends[k].send(0, Protocol.commands([cmd] as Array[PlayerCmd]), false)
+			ends[k].down._queue.clear()
+		var t0 := Time.get_ticks_usec()
+		server.tick()
+		t.add((Time.get_ticks_usec() - t0) / 1000.0)
+	var shots := 0
+	var deaths := 0
+	for id: int in server.players:
+		shots += server.players[id].state.shots
+		deaths += server.players[id].score.deaths
+	check(shots > 1500 and deaths > 20, "colpi %d, morti %d" % [shots, deaths])
+	check(t.mean() < 4.0 and t.percentile(0.99) < 8.0, "passo del server: media %.3f ms, 99%% %.3f ms" % [t.mean(), t.percentile(0.99)])
+	note("8 fucili a pompa per 5 minuti: media %.3f ms, 99%% %.3f ms; %d colpi, %d morti" % [t.mean(), t.percentile(0.99), shots, deaths])
+	server.close()
+
+
 func test_memoria_statica() -> void:
 	var r := AppRig.new(tree)
 	await r.solo()

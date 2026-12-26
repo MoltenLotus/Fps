@@ -9,16 +9,17 @@ var online := false
 
 
 ## Server locale raggiungibile solo in memoria: nessuna porta aperta.
-static func solo() -> Session:
+## `seed_` 0 = bot ogni volta diversi.
+static func solo(bots := 0, difficulty := BotBrain.Difficulty.NORMAL, seed_ := 0) -> Session:
 	var link := MemoryLink.new()
 	var s := Session.new()
-	s.server = GameServer.new([link] as Array[Transport])
+	s.server = GameServer.new([link] as Array[Transport], bots, difficulty, seed_ if seed_ != 0 else randi())
 	s.client = GameClient.new(link.connect_client())
 	return s
 
 
 ## Null se la porta è occupata.
-static func hosting(port_ := GameConfig.PORT) -> Session:
+static func hosting(port_ := GameConfig.PORT, bots := 0, difficulty := BotBrain.Difficulty.NORMAL, seed_ := 0) -> Session:
 	var net := ENetServer.new()
 	if net.listen(port_) != OK:
 		return null
@@ -26,7 +27,7 @@ static func hosting(port_ := GameConfig.PORT) -> Session:
 	var s := Session.new()
 	s.port = port_
 	s.online = true
-	s.server = GameServer.new([link, net] as Array[Transport])
+	s.server = GameServer.new([link, net] as Array[Transport], bots, difficulty, seed_ if seed_ != 0 else randi())
 	s.client = GameClient.new(link.connect_client())
 	return s
 

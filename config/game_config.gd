@@ -1,6 +1,6 @@
 class_name GameConfig
 extends RefCounted
-## Unico file con i valori regolabili [REG].
+## Valori regolabili [REG]; quelli delle singole armi stanno accanto, in weapons.gd.
 ## Il primo gruppo (SYNCED) viene imposto dal server ai client all'ingresso.
 
 # --- Corpo ---
@@ -60,8 +60,32 @@ var wall_jump_up := 6.0
 var wall_jump_out := 5.0
 var wall_coyote_time := 0.1
 
-# --- Regole di partita ---
+# --- Armi: regole comuni (i valori di ogni arma sono in weapons.gd) ---
+var weapons: Array[WeaponDef] = WeaponDef.table()
+var aim_speed := 3.5
+var sprint_resume_time := 0.2 ## Dopo sparo e mira, prima che lo sprint riprenda da solo.
+var fire_buffer_time := 0.1 ## Pressione ancora valida se l'arma non è pronta.
+var recoil_delay := 0.12 ## Dall'ultimo colpo all'inizio del ritorno.
+
+# --- Zone colpibili: altezze dai piedi, in piedi e da abbassati o in scivolata ---
+var body_radius := 0.32
+var body_top := 1.45
+var body_top_low := 0.66
+var head_radius := 0.17
+var head_center := 1.62
+var head_center_low := 0.83
+
+# --- Vita e partita ---
 var kill_height := -10.0
+var max_hp := 100
+var regen_delay := 4.0
+var regen_rate := 60.0
+var respawn_time := 3.0
+var spawn_protection := 1.5
+var spawn_enemy_distance := 10.0
+var kills_to_win := 20
+var match_time := 600.0
+var over_time := 10.0 ## Classifica finale.
 
 const SYNCED: Array[StringName] = [
 	&"radius", &"stand_height", &"crouch_height", &"stand_eye", &"crouch_eye", &"step_height",
@@ -74,6 +98,10 @@ const SYNCED: Array[StringName] = [
 	&"jet_recharge_time", &"wall_min_height", &"wall_min_speed", &"wall_max_tilt_deg",
 	&"wall_speed", &"wall_time", &"wall_level_time", &"wall_slip_accel", &"wall_max_runs",
 	&"wall_reach", &"wall_jump_up", &"wall_jump_out", &"wall_coyote_time", &"kill_height",
+	&"aim_speed", &"sprint_resume_time", &"fire_buffer_time", &"recoil_delay", &"body_radius",
+	&"body_top", &"body_top_low", &"head_radius", &"head_center", &"head_center_low", &"max_hp",
+	&"regen_delay", &"regen_rate", &"respawn_time", &"spawn_protection", &"spawn_enemy_distance",
+	&"kills_to_win", &"match_time", &"over_time",
 ]
 
 # --- Rete ---
@@ -92,6 +120,7 @@ const CMD_LAG_MAX := 15 ## Ritardo massimo del tempo di un giocatore (250 ms): o
 const CATCHUP_EVERY := 10 ## Il client recupera il tempo perso con un passo in più ogni 10 al massimo.
 const CATCHUP_AFTER := 0.5 ## Durata minima del ritardo prima di recuperarlo: un blocco breve della rete si risolve da sé.
 const INTERP_DELAY := 0.1
+const REWIND_MAX := 0.3 ## Compensazione massima della latenza.
 const FLOOD_WINDOW := 0.5
 const FLOOD_PACKETS_PER_WINDOW := 45 ## 1,5 volte il ritmo normale.
 const FLOOD_INVALID_PER_WINDOW := 5
@@ -148,4 +177,8 @@ func apply_floats(values: PackedFloat32Array) -> bool:
 		else:
 			set(SYNCED[i], values[i])
 	return radius > 0.05 and crouch_height >= radius * 2.0 and stand_height >= crouch_height \
-			and jet_burn_time > 0.01 and jet_recharge_time > 0.01 and slide_time > 0.01
+			and jet_burn_time > 0.01 and jet_recharge_time > 0.01 and slide_time > 0.01 \
+			and aim_speed > 0.0 and sprint_resume_time >= 0.0 and sprint_resume_time < 4.0 \
+			and fire_buffer_time >= 0.0 and fire_buffer_time < 4.0 and recoil_delay >= 0.0 and recoil_delay < 4.0 \
+			and body_radius > 0.0 and head_radius > 0.0 and max_hp >= 1 and max_hp <= 255 \
+			and respawn_time >= 0.0 and spawn_protection >= 0.0 and kills_to_win >= 1 and match_time > 0.0

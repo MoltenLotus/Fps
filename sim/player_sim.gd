@@ -1,6 +1,6 @@
 class_name PlayerSim
 extends RefCounted
-## Unica logica di movimento: stato + comando + passo fisso -> stato.
+## Unica logica di movimento e di sparo: stato + comando + passo fisso -> stato.
 ## La usano server, predizione del client, giocatore singolo e test.
 
 const DT := GameConfig.DT
@@ -10,21 +10,39 @@ const AIR_GROUND_PROBE := 0.02
 var world: SimWorld
 var cfg: GameConfig
 
+## Esito dell'ultimo step(): il colpo partito, o null, e lo scatto a vuoto.
+var shot: Shot
+var dry := false
+
 var _walkable_y: float
 var _wall_tilt_y: float
 var _touched_steep := false
+var _guns: WeaponSim
 
 
 func _init(world_: SimWorld, cfg_: GameConfig) -> void:
 	world = world_
 	cfg = cfg_
+	_guns = WeaponSim.new(cfg)
 	_walkable_y = cos(deg_to_rad(cfg.max_slope_deg + 0.5))
 	_wall_tilt_y = sin(deg_to_rad(cfg.wall_max_tilt_deg + 0.5))
 
 
+## Prima ci si muove, poi si spara dal punto raggiunto.
 func step(s: PlayerState, cmd: PlayerCmd) -> void:
+	shot = null
+	dry = false
 	var pressed := cmd.buttons & ~s.prev_buttons
 	s.prev_buttons = cmd.buttons
+	if s.dead or s.frozen:
+		return
+	_guns.begin(s, cmd, pressed)
+	_move_step(s, cmd, pressed)
+	shot = _guns.finish(s, cmd, pressed)
+	dry = _guns.dry
+
+
+func _move_step(s: PlayerState, cmd: PlayerCmd, pressed: int) -> void:
 	s.coyote = maxi(s.coyote - 1, 0)
 	s.jump_buffer = maxi(s.jump_buffer - 1, 0)
 	s.wall_coyote = maxi(s.wall_coyote - 1, 0)
@@ -90,6 +108,8 @@ func _ground_step(s: PlayerState, cmd: PlayerCmd, pressed: int, move: Vector2, w
 		speed = cfg.crouch_speed
 	elif s.sprinting:
 		speed = cfg.sprint_speed
+	if _guns.aiming:
+		speed = minf(speed, cfg.aim_speed)
 	var h := Vector3(s.vel.x, 0, s.vel.z)
 	# Su geometria statica un giocatore fermo resta esattamente dov'è.
 	if h == Vector3.ZERO and wish == Vector3.ZERO:
@@ -100,10 +120,10 @@ func _ground_step(s: PlayerState, cmd: PlayerCmd, pressed: int, move: Vector2, w
 	_after_ground_move(s)
 
 
-## Sprint richiesto e possibile: comando attivo, in avanti, in piedi.
+## Sprint richiesto e possibile: comando attivo, in avanti, in piedi, senza sparare né mirare.
 func _wants_sprint(s: PlayerState, cmd: PlayerCmd, move: Vector2) -> bool:
 	var angle_ok := move.y > 0.0 and absf(move.x) <= move.y * tan(deg_to_rad(cfg.sprint_angle_deg)) + 0.01
-	return cmd.buttons & PlayerCmd.SPRINT != 0 and angle_ok and not s.crouched
+	return cmd.buttons & PlayerCmd.SPRINT != 0 and angle_ok and not s.crouched and not _guns.no_sprint
 
 
 ## A terra la scivolata parte per una pressione in sprint, oppure per una pressione in volo o
@@ -114,7 +134,7 @@ func _wants_slide(s: PlayerState, pressed: int) -> bool:
 	var now := pressed & PlayerCmd.CROUCH != 0
 	if s.land_grace > 0 and (now or s.slide_held or s.slide_buffer > 0):
 		return s.horizontal_speed() > 0.1 # Fermati da un ostacolo non c'è direzione in cui scivolare.
-	return now and s.sprinting and s.horizontal_speed() >= cfg.slide_min_speed
+	return now and s.sprinting and not _guns.no_sprint and s.horizontal_speed() >= cfg.slide_min_speed
 
 
 ## Non dipende dal tasto: un tocco basta per la scivolata intera.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Esegue le prove. Uso:
 #   ./run_tests.sh                tutte (circa 6 minuti: R15 dura 5 minuti reali)
-#   ./run_tests.sh rapida         tutte tranne le due prove di rete lunghe (meno di 1 minuto)
+#   ./run_tests.sh rapida         tutte tranne le due prove di rete lunghe (meno di 2 minuti)
 #   ./run_tests.sh rete arena     solo le suite indicate
 #   ./run_tests.sh movimento:r5   solo le prove il cui nome contiene "r5"
 # Esce con 0 se tutto passa, 1 se qualcosa fallisce, 3 se qualche prova non si è potuta eseguire. Motore: variabile GODOT, o "godot" nel PATH.
@@ -10,11 +10,13 @@ cd "$(dirname "$0")"
 GODOT="${GODOT:-$([ -x "$HOME/tools/godot" ] && echo "$HOME/tools/godot" || { [ -x /home/user/tools/godot ] && echo /home/user/tools/godot; } || command -v godot || true)}"
 [ -n "$GODOT" ] || { echo "Godot non trovato: imposta la variabile GODOT."; exit 1; }
 
-RAPIDE=(movimento scivolata arena comandi interfaccia rete processi prestazioni)
+# Le suite che misurano tempi reali girano dopo quelle di solo calcolo, per non contendersi il processore.
+RAPIDE=(movimento scivolata armi partita arena comandi rete)
+A_TEMPO=(interfaccia processi prestazioni)
 LUNGHE=(qualita resistenza)
 case "${1:-tutte}" in
-  tutte) gruppi=("${RAPIDE[*]}" "${LUNGHE[*]}") ;;
-  rapida) gruppi=("${RAPIDE[*]}") ;;
+  tutte) gruppi=("${RAPIDE[*]}" "${A_TEMPO[*]}" "${LUNGHE[*]}") ;;
+  rapida) gruppi=("${RAPIDE[*]}" "${A_TEMPO[*]}") ;;
   *) gruppi=("$*") ;;
 esac
 

@@ -175,6 +175,8 @@ func _explain(reason: GameClient.End) -> void:
 			menu.show_message("Partita piena", "Ci sono già %d giocatori. Riprova quando si libera un posto." % GameConfig.MAX_PLAYERS)
 		GameClient.End.VERSION:
 			menu.show_message("Versione diversa", "Tu e l'host avete versioni diverse del gioco. Installate la stessa versione e riprovate.")
+		GameClient.End.BAD_DATA:
+			menu.show_message("Dati non validi", "L'host ha inviato valori di gioco non validi. Non è possibile entrare in questa partita.")
 		GameClient.End.ABUSE:
 			menu.show_message("Espulso dalla partita", "L'host ha ricevuto dati non validi o troppo frequenti da questo PC.")
 		GameClient.End.HOST_CLOSED:
