@@ -58,6 +58,7 @@ var _last_snapshot_tick := -1
 var _last_heard := 0
 var _remotes := {} ## id -> Array di [tick, RemoteView]
 var _last_shot := 0 ## Numero dell'ultimo proprio colpo già mostrato.
+var _acked := PlayerCmd.new() ## Ultimo comando elaborato dal server.
 var _shot_queue: Array[Shot] = [] ## Colpi altrui non ancora mostrati.
 var _names := {} ## id -> nome, anche di chi è appena uscito.
 
@@ -125,13 +126,38 @@ func _step(cmd: PlayerCmd) -> void:
 	if _pending.size() > MAX_PENDING:
 		_history.erase(_pending.pop_front().seq)
 	_predict(cmd)
-	# Solo qui, mai rieseguendo i comandi: un colpo già mostrato non si ripete.
-	if sim.shot != null and (sim.shot.number - _last_shot - 1 & 0xFFFF) < 0x7FFF:
+	# Rieseguendo i comandi non si mostra nulla, tranne dopo una ricomparsa: vedi _reconcile().
+	if sim.shot != null and _unseen(sim.shot.number):
 		_last_shot = sim.shot.number
 		sim.shot.tick = cmd.seq
 		fired.emit(sim.shot)
 	if sim.dry:
 		dry_fired.emit()
+
+
+## Colpo proprio con un numero non ancora mostrato.
+func _unseen(number: int) -> bool:
+	return (number - _last_shot - 1 & 0xFFFF) < 0x7FFF
+
+
+## Colpi fatti partire dal server subito dopo la ricomparsa, quando qui si era ancora morti: i
+## comandi sono già elaborati e non si rieseguono, quindi si ricostruiscono dallo stato ricevuto.
+func _missed_shots(own: PlayerState) -> Array[Shot]:
+	var out: Array[Shot] = []
+	var number := _last_shot + 1 & 0xFFFF
+	while _unseen(own.shots) and (own.shots - number & 0xFFFF) < 0x7FFF:
+		var shot := Shot.new()
+		shot.player = id
+		shot.weapon = own.weapon
+		shot.number = number
+		shot.origin = own.eyes(cfg)
+		shot.yaw = _acked.yaw_rad()
+		shot.pitch = _acked.pitch_rad()
+		shot.spread = WeaponSim.spread(own, cfg)
+		shot.tick = _acked.seq
+		out.append(shot)
+		number = number + 1 & 0xFFFF
+	return out
 
 
 func leave() -> void:
@@ -247,7 +273,8 @@ func display_name(who: int) -> String:
 
 func _reconcile(snap: Protocol.Snapshot) -> void:
 	while not _pending.is_empty() and _pending[0].seq <= snap.ack:
-		_history.erase(_pending.pop_front().seq - 1)
+		_acked = _pending.pop_front()
+		_history.erase(_acked.seq - 1)
 	last_correction = 0.0
 	var predicted: PlayerState = _history.get(snap.ack)
 	if predicted == null or not predicted.nearly_equals(snap.own):
@@ -257,8 +284,16 @@ func _reconcile(snap: Protocol.Snapshot) -> void:
 		var imposed := teleported or state.dead != snap.own.dead or state.frozen != snap.own.frozen
 		state.assign(snap.own)
 		_history[snap.ack] = snap.own.copy()
+		# Dopo una ricomparsa i comandi in sospeso, previsti da morti, possono far partire colpi mai
+		# mostrati: si mostrano adesso, una volta sola. Il numero dice quali si sono già visti.
+		var unseen: Array[Shot] = []
+		if teleported and ready:
+			unseen = _missed_shots(snap.own)
 		for cmd in _pending:
 			_predict(cmd)
+			if teleported and ready and sim.shot != null and _unseen(sim.shot.number):
+				sim.shot.tick = cmd.seq
+				unseen.append(sim.shot)
 		replayed += _pending.size()
 		if imposed:
 			_last_shot = state.shots
@@ -272,6 +307,8 @@ func _reconcile(snap: Protocol.Snapshot) -> void:
 			visual_offset = (visual_offset + before - state.pos).limit_length(1.0)
 		if teleported and ready:
 			respawned.emit()
+			for shot in unseen:
+				fired.emit(shot)
 	ready = true
 	corrected.emit(last_correction)
 

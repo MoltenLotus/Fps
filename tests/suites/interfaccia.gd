@@ -310,6 +310,57 @@ func test_ospita_ed_entra() -> void:
 	await busy.close()
 
 
+## R23: a ogni ricomparsa si guarda verso il centro, come entrando. Cambia solo lo sguardo dei
+## comandi seguenti: nessuna correzione, e il primo colpo si disegna dal posto nuovo.
+func test_r23_sguardo_alla_ricomparsa() -> void:
+	var r := AppRig.new(tree)
+	for rtt: float in [0.0, 100.0]:
+		r.app.set_physics_process(false)
+		r.app.stop_game()
+		var link := MemoryLink.new()
+		var s := Session.new()
+		s.server = GameServer.new([link] as Array[Transport])
+		s.client = GameClient.new(link.connect_client(NetSim.new(rtt * 0.5, 0.0, 0.0, 1), NetSim.new(rtt * 0.5, 0.0, 0.0, 2)))
+		r.app.session = s
+		var run := func(n: int) -> void:
+			for i in n:
+				link.now_ms += 1000.0 / 60.0
+				r.app._physics_process(1.0 / 60.0)
+		while r.app.view == null:
+			run.call(1)
+		r.app.view.set_process(false)
+		run.call(30)
+		var input := r.app.player_input
+		var c := s.client
+		var p: GameServer.Player = s.server.players[c.id]
+		var worst := [0.0, 0]
+		c.corrected.connect(func(d: float) -> void: worst[0] = maxf(worst[0], d))
+		c.respawned.connect(func() -> void: worst[1] += 1)
+		r.key(KEY_W, true)
+		for k in ArenaData.SPAWNS.size():
+			var spawn := ArenaData.SPAWNS[k]
+			var what := "%d ms, punto %d" % [rtt, k]
+			s.server._die(p, null)
+			run.call(20)
+			input.yaw = 2.0 + k
+			input.pitch = -1.0
+			run.call(20)
+			near(input.pitch, -1.0, 1e-6, what + ": da morti lo sguardo resta libero")
+			s.server._respawn(p)
+			p.state.pos = spawn
+			var was: int = worst[1]
+			while worst[1] == was:
+				run.call(1)
+			var to_center := Vector2(-c.state.pos.x, -c.state.pos.z).normalized()
+			check(Vector2(-sin(input.yaw), -cos(input.yaw)).dot(to_center) > 0.9999 and input.pitch == 0.0, what + ": verso il centro")
+			check(Vector2(r.app.view.camera.position.x, r.app.view.camera.position.z).distance_to(Vector2(c.state.pos.x, c.state.pos.z)) < 0.2, what + ": telecamera già sul posto") # Un passo di corsa è già avvenuto.
+			near(angle_difference(r.app.view.camera.rotation.y, input.yaw), 0.0, 1e-4, what + ": telecamera girata")
+			run.call(30)
+		check(worst[1] == ArenaData.SPAWNS.size() and worst[0] < 0.001, "%d ms: nessuna correzione (%.4f m)" % [rtt, worst[0]])
+		r.key(KEY_W, false)
+	await r.close()
+
+
 ## L'HUD si aggiorna da solo: a ogni fotogramma mostra lo stato del fotogramma prima o di adesso.
 func test_hud() -> void:
 	var r := AppRig.new(tree)

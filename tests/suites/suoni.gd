@@ -247,3 +247,49 @@ func test_r33_pausa() -> void:
 	audio.set_paused(false)
 	check(not audio.own.any(func(v: GameAudio.Voice) -> bool: return v.key == "jetpack~" and v.player.playing), "un suono spento durante la pausa non torna alla ripresa")
 	await r.close()
+
+
+## Dall'applicazione, con il tasto di pausa: i suoni in corso si fermano a metà, anche quelli dei bot,
+## e alla ripresa continuano. In rete la partita prosegue e si continua a sentire.
+func test_r33_pausa_dall_app() -> void:
+	SoundSynth.start()
+	SoundSynth.finish()
+	var r := AppRig.new(tree)
+	for online: bool in [false, true]:
+		if online:
+			r.app.host_game(Procs.free_port(), 1)
+			r.app.session.server.brain_factory = func(_d: int, _s: int) -> BotBrain: return StillBot.new()
+			while r.app.view == null:
+				await tree.physics_frame
+		else:
+			await r.solo(1)
+		while r.app.view._avatars.is_empty():
+			await tree.physics_frame
+		await r.frames(5)
+		var audio := r.app.view.audio
+		var bot: int = r.app.session.client.remote_ids()[0]
+		audio.play("fine")
+		audio.play_at("morte", r.app.view.camera.global_position + Vector3(2, 0, 0), bot)
+		await r.frames(6)
+		var playing := (audio.own + audio.others).filter(func(v: GameAudio.Voice) -> bool: return v.player.playing)
+		check(playing.any(func(v: GameAudio.Voice) -> bool: return v.owner == 0) and playing.any(func(v: GameAudio.Voice) -> bool: return v.owner == bot), "in corso: un suono proprio e uno altrui")
+		var at := func() -> Array: return playing.map(func(v: GameAudio.Voice) -> float: return v.player.get_playback_position())
+		r.key(KEY_ESCAPE, true)
+		r.key(KEY_ESCAPE, false)
+		check(r.app.paused, "in pausa")
+		await tree.create_timer(0.1).timeout # Il mixer finisce il blocco già iniziato.
+		var before: Array = at.call()
+		var count := audio.played.duplicate()
+		await tree.create_timer(0.3).timeout
+		if online:
+			check(at.call() != before, "in rete i suoni continuano")
+		else:
+			check(at.call() == before, "da soli sono fermi: %s poi %s" % [before, at.call()])
+			check(playing.all(func(v: GameAudio.Voice) -> bool: return not v.player.playing), "nessuna voce suona")
+			check(audio.played == count, "e non ne parte nessuno")
+			r.app.resume()
+			await tree.create_timer(0.1).timeout
+			check(playing.any(func(v: GameAudio.Voice) -> bool: return v.player.playing) and at.call() != before, "alla ripresa continuano")
+		r.app.stop_game()
+		await tree.process_frame
+	await r.close()

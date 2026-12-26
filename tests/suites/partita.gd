@@ -425,3 +425,58 @@ func test_r34_danno_senza_riesecuzione() -> void:
 	check(hp.size() >= 9 and hp[-1] < 75, "danni arrivati al client: %s" % [hp])
 	check(a.replayed == before, "nessun comando rieseguito (%d)" % (a.replayed - before))
 	lan.close()
+
+
+## Dall'applicazione, come giocando: 7 bot veri, fino alla classifica e alla partita seguente.
+func test_r25_partita_completa_dall_app() -> void:
+	var r := AppRig.new(tree)
+	r.app._begin(Session.solo(7, BotBrain.Difficulty.HARD, 11))
+	while r.app.view == null:
+		await tree.physics_frame
+	r.app.set_physics_process(false) # I passi li dà la prova, più in fretta del tempo reale.
+	var c := r.app.session.client
+	var server := r.app.session.server
+	var hud := r.app.hud
+	var changes := []
+	var count := [0, 0]
+	c.match_changed.connect(func(m: Protocol.MatchChange) -> void: changes.append([m.phase, m.winners]))
+	c.respawned.connect(func() -> void: count[0] += 1)
+	c.killed.connect(func(_k: Protocol.Kill) -> void: count[1] += 1)
+	r.key(KEY_W, true)
+	var steps := 0
+	while c.phase == Phase.PLAYING and steps < 36100:
+		if steps % 30 == 0:
+			r.click(MOUSE_BUTTON_LEFT, steps % 60 == 0)
+		r.app._physics_process(1.0 / 60.0)
+		steps += 1
+		if steps % 60 == 0:
+			await tree.process_frame
+	hud.refresh()
+	check(c.phase == Phase.OVER and changes.size() == 1 and changes[0][0] == Phase.OVER, "fine partita dopo %d passi: %s" % [steps, changes])
+	var top := c.scores[0]
+	check(top.kills >= 20 or steps >= 35990, "vince chi arriva a 20 (%d) o il tempo" % top.kills)
+	check(changes.size() == 1 and top.id in changes[0][1], "il primo in classifica è tra i vincitori")
+	check(c.scores.size() == 8 and count[1] >= top.kills and count[0] > 0, "8 in classifica, %d uccisioni annunciate, ricomparsi %d volte" % [count[1], count[0]])
+	check(hud.board.visible and hud.time_text.begins_with("Nuova partita tra "), "classifica finale: '%s'" % hud.time_text)
+	note("partita di %d s: %d uccisioni, il primo ne ha %d" % [steps / 60, count[1], top.kills])
+	# Durante la classifica nessuno si muove, spara o muore.
+	var before := [count[1], c.state.pos, server.players.values().map(func(p: GameServer.Player) -> int: return p.state.shots)]
+	var over := 0
+	while c.phase == Phase.OVER and over < 700:
+		if c.time_left > 2:
+			check(before == [count[1], c.state.pos, server.players.values().map(func(p: GameServer.Player) -> int: return p.state.shots)], "fermi durante la classifica")
+		r.app._physics_process(1.0 / 60.0)
+		over += 1
+	near(over, 600, 5, "durata della classifica")
+	hud.refresh()
+	check(c.phase == Phase.PLAYING and changes.size() == 2, "nuova partita da sola")
+	check(c.scores.size() == 8 and c.scores.all(func(v: Protocol.Score) -> bool: return v.kills == 0 and v.deaths == 0), "punteggi a zero")
+	check(not c.state.dead and c.vitals.hp == 100 and c.vitals.protection > 0 and not hud.board.visible, "vivi, protetti, classifica chiusa")
+	check(hud.time_text in ["10:00", "9:59"], "tempo da capo: '%s'" % hud.time_text)
+	var from := c.state.pos
+	for i in 60:
+		r.app._physics_process(1.0 / 60.0)
+	check(c.state.pos.distance_to(from) > 2.0, "e si gioca di nuovo")
+	r.click(MOUSE_BUTTON_LEFT, false)
+	r.key(KEY_W, false)
+	await r.close()

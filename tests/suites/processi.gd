@@ -2,9 +2,9 @@ extends TestSuite
 ## R13, R14, R17 e casi limite con processi Godot separati che si parlano via UDP su localhost.
 
 
-func _server(p: Procs, secs := 40) -> int:
+func _server(p: Procs, secs := 40, bots := 0) -> int:
 	var port := Procs.free_port()
-	p.start("server", "server", ["port=%d" % port, "secs=%d" % secs])
+	p.start("server", "server", ["port=%d" % port, "secs=%d" % secs, "bots=%d" % bots])
 	check(await p.wait("server", "listening", 10) != null, "server avviato senza finestra")
 	return port
 
@@ -86,6 +86,37 @@ func test_piena_versione_irraggiungibile() -> void:
 		check(lost.t - p.events("perso", "start")[0].t < 5.0, "messaggio entro 5 s")
 	for i in 8:
 		check(p.events("c%d" % i, "ended").is_empty(), "il giocatore %d non ne risente" % i)
+	_close(p)
+
+
+## R26: a partita piena chi entra prende il posto di un bot, che torna quando un umano esce o cade.
+func test_r26_posti_con_i_bot() -> void:
+	var p := Procs.new(tree)
+	var port := await _server(p, 60, 7)
+	p.start("a", "client", ["port=%d" % port, "secs=60", "seed=1"])
+	check(await p.wait("a", "table", 8, {"bots": 7, "humans": 1}) != null, "un umano e 7 bot: partita piena")
+	p.start("b", "client", ["port=%d" % port, "secs=5", "seed=2"])
+	var joined: Variant = await p.wait("b", "joined", 8)
+	check(joined != null, "si entra lo stesso")
+	if joined != null:
+		check(joined.t - p.events("b", "start")[0].t < 3.0, "entro 3 s")
+	for who: String in ["server", "a", "b"]:
+		check(await p.wait(who, "table", 3, {"bots": 6, "humans": 2}) != null, "%s: un bot ha lasciato il posto" % who)
+	var bye: Variant = await p.wait("b", "done", 10)
+	check(bye != null and p.events("b", "ended").is_empty(), "il secondo esce da solo, mai espulso")
+	await tree.create_timer(1.0).timeout
+	var last: Dictionary = p.events("a", "table")[-1]
+	check(bye != null and last.bots == 7 and last.humans == 1 and last.t - bye.t < 1.0, "alla sua uscita il bot torna entro 1 s: %s" % last)
+	# Anche dopo un crollo.
+	p.start("c", "client", ["port=%d" % port, "secs=60", "seed=3"])
+	check(await p.wait("c", "table", 8, {"bots": 6, "humans": 2}) != null, "un altro umano entra")
+	p.kill("c")
+	await tree.create_timer(5.2).timeout
+	last = p.events("a", "table")[-1]
+	check(last.bots == 7 and last.humans == 1, "dopo il crollo il bot torna entro 5 s: %s" % last)
+	check(p.events("server", "table").all(func(e: Dictionary) -> bool: return e.bots + e.humans <= 8), "mai più di 8")
+	check(p.events("a", "table").all(func(e: Dictionary) -> bool: return e.bots + e.humans == 8), "mai un posto vuoto")
+	check(p.events("a", "ended").is_empty(), "il primo ha continuato a giocare")
 	_close(p)
 
 

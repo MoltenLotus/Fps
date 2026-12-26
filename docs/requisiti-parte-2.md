@@ -77,7 +77,7 @@ Il risultato "1 colpo" del fucile a pompa vale mirando al centro del busto (1,0 
 - Una pressione fino a 0,1 s prima che l'arma sia pronta vale appena lo è [REG]. Tenere premuto ripete solo con l'arma automatica.
 - **Dispersione ripetibile**: la direzione di ogni colpo e pallino dipende solo da giocatore, arma, numero progressivo del colpo e numero del pallino. Client e server ottengono la stessa entro 0,01°. Su 10.000 colpi nessuno esce dal cono, e la media dista dal centro meno del 5% del semiangolo.
 - **Rinculo**: fa parte della simulazione, come il carburante. Si accumula fino a 3,5° (4,0° per il fucile di precisione), inizia a tornare 0,12 s dopo l'ultimo colpo e si vede nella telecamera [REG].
-- **Ricarica**: con il tasto, se il caricatore non è pieno, o da sola quando è vuoto. Le munizioni arrivano tutte alla fine. Cambio arma e morte la annullano senza dare munizioni.
+- **Ricarica**: con il tasto, se il caricatore non è pieno, o da sola quando è vuoto. Le munizioni arrivano tutte alla fine. Cambio arma e morte la annullano senza dare munizioni. Ricaricando si esce dalla mira (zoom, sensibilità e velocità comprese); se il tasto resta tenuto si rientra a ricarica finita.
 - **Cambio arma**: disponibile sempre, tranne da morti; durante il cambio non si spara. Più richieste ravvicinate: vale l'ultima. Le munizioni di ogni arma si conservano.
 - **Zone colpibili** [REG]: corpo = capsula di raggio 0,32 m dai piedi fino a 1,45 m; testa = sfera di raggio 0,17 m centrata a 1,62 m. Da abbassati o in scivolata: corpo fino a 0,66 m, testa centrata a 0,83 m. Se un colpo le attraversa entrambe vale la testa.
 - **Si colpisce ciò che si vede**: in ogni posa il centro della testa disegnata dista al massimo 0,10 m da quello della zona colpibile. Le pose attuali vanno adattate: da corsa e da abbassati oggi non rispettano questo limite.
@@ -91,6 +91,7 @@ Il risultato "1 colpo" del fucile a pompa vale mirando al centro del busto (1,0 
 **R23. Morte e ricomparsa**
 - A vita 0 si muore: niente comandi, danni o collisione con i colpi. La sagoma cade e svanisce in 1 s, senza sangue.
 - Si ricompare da soli dopo **3,0 s** [REG], fermi, con vita, carburante e munizioni pieni.
+- Alla ricomparsa lo sguardo si volge verso il centro dell'arena, come al primo ingresso.
 - **Scelta del punto**: si scartano quelli con un nemico vivo entro 10 m [REG]; tra i rimasti si preferiscono quelli che nessun nemico vivo vede; tra questi vince il più lontano dal nemico più vicino. Se tutti sono entro 10 m, vince il più lontano. Vale anche per chi entra.
 - **Protezione**: 1,5 s senza subire danni [REG]. Finisce al primo colpo sparato. È visibile agli altri e a chi la possiede.
 

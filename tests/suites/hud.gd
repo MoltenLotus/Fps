@@ -21,6 +21,13 @@ func _begin(bots := 1, still := true) -> void:
 		hud.set_process(false)
 
 
+## Avanza di `n` passi e aggiorna l'HUD adesso. Il fotogramma non basta: sotto carico ne passa uno
+## solo per molti passi, e `process_frame` arriva prima che i nodi si aggiornino.
+func _settle(n: int) -> void:
+	await r.frames(n)
+	hud.refresh()
+
+
 func _kill(killer: int, victim: int, weapon := 0, head := false) -> void:
 	var k := Protocol.Kill.new()
 	k.killer = killer
@@ -90,30 +97,59 @@ func test_vita_e_protezione() -> void:
 
 func test_arma_e_ricarica() -> void:
 	await _begin(1, false)
+	hud.refresh()
 	check(hud.weapon_text == "Fucile d'assalto" and hud.ammo_text == "30 / 30", "all'inizio: %s, %s" % [hud.weapon_text, hud.ammo_text])
 	r.click(MOUSE_BUTTON_LEFT, true)
 	await r.frames(15)
 	r.click(MOUSE_BUTTON_LEFT, false)
-	await r.frames(2)
-	await tree.process_frame
+	await _settle(2)
 	var left := r.state().ammo(c.cfg)
 	check(left < 30 and hud.ammo_text == "%d / 30" % left, "dopo una raffica: %s" % hud.ammo_text)
 	r.key(KEY_R, true)
 	r.key(KEY_R, false)
-	await r.frames(4)
-	await tree.process_frame
+	await _settle(4)
 	between(hud.reload_shown, 0.0, 0.1, "ricarica iniziata")
-	await r.frames(56)
-	await tree.process_frame
+	await _settle(56)
 	between(hud.reload_shown, 0.4, 0.6, "a metà ricarica")
-	await r.frames(70)
-	await tree.process_frame
+	await _settle(70)
 	check(hud.reload_shown < 0.0 and hud.ammo_text == "30 / 30", "ricarica finita: %s" % hud.ammo_text)
 	r.key(KEY_3, true)
 	r.key(KEY_3, false)
-	await r.frames(3)
-	await tree.process_frame
+	await _settle(3)
 	check(hud.weapon_text == "Fucile di precisione" and hud.ammo_text == "5 / 5", "cambio arma: %s, %s" % [hud.weapon_text, hud.ammo_text])
+	await r.close()
+
+
+## R21: la ricarica toglie mirino ristretto, reticolo, zoom e sensibilità ridotta; tenendo il tasto si rientra.
+func test_ricarica_in_mira() -> void:
+	await _begin(1, false)
+	r.key(KEY_3, true)
+	r.key(KEY_3, false)
+	r.click(MOUSE_BUTTON_RIGHT, true)
+	await _settle(60)
+	var input := r.app.player_input
+	var w := c.cfg.weapons[2]
+	check(hud.aim.scoped(), "in mira: reticolo")
+	near(input.zoom(), w.zoom, 0.001, "in mira: sensibilità ridotta")
+	r.click(MOUSE_BUTTON_LEFT, true)
+	await _settle(2)
+	r.click(MOUSE_BUTTON_LEFT, false)
+	check(hud.aim.scoped(), "lo sparo non toglie la mira")
+	await _settle(2)
+	r.key(KEY_R, true)
+	r.key(KEY_R, false)
+	await _settle(4)
+	check(r.state().reload > 0 and not hud.aim.scoped(), "ricarica: via il reticolo")
+	await _settle(30)
+	check(r.state().reload > 0 and r.state().aim == 0, "ricarica: fuori dalla mira")
+	near(input.zoom(), 1.0, 0.001, "ricarica: sensibilità piena")
+	near(WeaponSim.spread(r.state(), c.cfg), w.spread_still, 0.001, "ricarica: mirino largo")
+	r.app.view.weapon.advance_aim(c, 1.0)
+	r.app.view._update_camera(0.0, 1.0)
+	near(r.app.view.zoom, 1.0, 0.001, "ricarica: nessuno zoom")
+	await _settle(w.reload_ticks + w.aim_ticks)
+	check(r.state().reload == 0 and hud.aim.scoped(), "ricarica finita, tasto tenuto: di nuovo in mira")
+	r.click(MOUSE_BUTTON_RIGHT, false)
 	await r.close()
 
 
@@ -131,8 +167,7 @@ func test_quarta_arma() -> void:
 	c = r.app.session.client
 	r.key(KEY_4, true)
 	r.key(KEY_4, false)
-	await r.frames(3)
-	await tree.process_frame
+	await _settle(3)
 	check(r.state().weapon == 3 and hud.weapon_text == "Carabina di prova èàù" and hud.ammo_text == "12 / 12", "tasto 4: %s, %s" % [hud.weapon_text, hud.ammo_text])
 	r.wheel(MOUSE_BUTTON_WHEEL_DOWN)
 	await r.frames(2)
@@ -256,16 +291,13 @@ func test_morte() -> void:
 	var h := Protocol.Hit.new()
 	h.weapon = 1
 	server._die(me, bot, h)
-	await r.frames(4)
-	await tree.process_frame
+	await _settle(4)
 	check(hud.death_text == "Ucciso da Bot 1 con Fucile a pompa", "'%s'" % hud.death_text)
 	check(hud.respawn_text.begins_with("Ricompari tra 2,9") or hud.respawn_text.begins_with("Ricompari tra 3,0"), "'%s'" % hud.respawn_text)
 	check(hud.hp_shown == 0 and hud.rival_text == "Bot 1  1", "vita e punteggio")
-	await r.frames(120)
-	await tree.process_frame
+	await _settle(120)
 	check(hud.respawn_text.begins_with("Ricompari tra 0,9") or hud.respawn_text.begins_with("Ricompari tra 1,0"), "conto alla rovescia: '%s'" % hud.respawn_text)
-	await r.frames(65)
-	await tree.process_frame
+	await _settle(65)
 	check(hud.death_text == "" and hud.hp_shown == 100 and hud.protection_text != "", "ricomparsi, protetti")
 	await r.close()
 
@@ -281,6 +313,7 @@ func test_uccisione_vera() -> void:
 	bot.protection = 0
 	bot.hp = 1
 	await r.frames(20)
+	hud.set_process(false) # Un fotogramma lungo cancellerebbe il segno prima di leggerlo.
 	bot.hp = 1
 	var d := bot.state.pos + Vector3(0, 1, 0) - r.state().eyes(c.cfg)
 	r.app.player_input.yaw = atan2(-d.x, -d.z)
@@ -288,13 +321,12 @@ func test_uccisione_vera() -> void:
 	r.click(MOUSE_BUTTON_LEFT, true)
 	r.click(MOUSE_BUTTON_LEFT, false)
 	for i in 20:
-		await tree.process_frame
+		await tree.physics_frame
 		if hud.aim.mark_left > 0.0:
 			break
 	check(hud.aim.mark_left > 0.0 and hud.aim.mark == HudAim.Mark.KILL, "segno di uccisione")
 	check(hud.feed.size() == 1 and hud.feed[0].names == ["Tu", "Bot 1"], "avviso")
-	await r.frames(4)
-	await tree.process_frame
+	await _settle(4)
 	check(hud.own_text == "Tu  1", "punteggio: '%s'" % hud.own_text)
 	await r.close()
 
@@ -303,13 +335,12 @@ func test_classifica() -> void:
 	await _begin(3, false)
 	r.key(KEY_W, true)
 	r.key(KEY_TAB, true)
-	await r.frames(20)
+	await _settle(20)
 	check(hud.board.visible, "tenendo Tab compare")
 	check(r.state().horizontal_speed() > 4.0, "e si continua a correre")
 	r.key(KEY_TAB, false)
 	r.key(KEY_W, false)
-	await r.frames(2)
-	await tree.process_frame
+	await _settle(2)
 	check(not hud.board.visible, "rilasciato sparisce")
 	r.app.set_physics_process(false)
 	var points := {c.id: [5, 2], 8: [7, 4], 7: [5, 2], 6: [5, 1]}
@@ -325,8 +356,7 @@ func test_classifica() -> void:
 func test_fine_partita() -> void:
 	await _begin(1, false)
 	r.app.session.server.players[c.id].score.kills = 20
-	await r.frames(6)
-	await tree.process_frame
+	await _settle(6)
 	check(c.phase == Protocol.Phase.OVER and hud.board.visible, "classifica finale da sola")
 	check(hud.board.result_text() == "Hai vinto" and hud.time_text == "Nuova partita tra 10 s", "'%s', '%s'" % [hud.board.result_text(), hud.time_text])
 	check(not hud.aim.shows_crosshair(), "nessun mirino")
@@ -335,8 +365,7 @@ func test_fine_partita() -> void:
 	hud.board.winners = [c.id, 8] as Array[int]
 	check(hud.board.result_text() == "Pari merito: Tu, Bot 1", hud.board.result_text())
 	r.app.session.server.time_left = 1
-	await r.frames(6)
-	await tree.process_frame
+	await _settle(6)
 	check(c.phase == Protocol.Phase.PLAYING and not hud.board.visible and hud.own_text == "Tu  0", "poi una partita nuova")
 	await r.close()
 

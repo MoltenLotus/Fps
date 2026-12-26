@@ -56,7 +56,7 @@ func begin(s: PlayerState, cmd: PlayerCmd, pressed: int) -> void:
 			s.raise = cfg.weapons[s.weapon].raise_ticks
 		s.sprint_hold = GameConfig.ticks(cfg.sprint_resume_time) + 1
 	_firing = held & FIRE != 0
-	aiming = held & AIM != 0 and s.draw == 0
+	aiming = held & AIM != 0 and s.draw == 0 and s.reload == 0
 	no_sprint = s.sprint_hold > 0 or (s.raise > 0 and s.fire_buffer > 0)
 
 

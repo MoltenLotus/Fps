@@ -79,7 +79,7 @@ func _listen() -> void:
 	client.match_changed.connect(func(m: Protocol.MatchChange) -> void:
 		if m.phase != Protocol.Phase.TRAINING:
 			audio.play("fine" if m.phase == Protocol.Phase.OVER else "inizio"))
-	client.respawned.connect(func() -> void: audio.play("ricomparsa"))
+	client.respawned.connect(_on_respawned)
 
 
 ## Volume generale, da 0 a 1; 0 = muto.
@@ -220,6 +220,15 @@ func _on_fired(shot: Shot) -> void:
 	weapon.fire(w)
 	audio.play(SoundSynth.shot_key(w.sound), 0.0, _rng.randf_range(0.97, 1.03))
 	_draw_shot(shot, weapon.muzzle_world(camera), w)
+
+
+## La telecamera va subito al nuovo posto: un colpo mostrato in questo stesso passo parte da lì.
+func _on_respawned() -> void:
+	_last_y = NAN
+	_step_offset = 0.0
+	_recoil = [Vector2.ZERO, Vector2.ZERO]
+	_update_camera(0.0, 1.0)
+	audio.play("ricomparsa")
 
 
 func _on_remote_fired(shot: Shot) -> void:

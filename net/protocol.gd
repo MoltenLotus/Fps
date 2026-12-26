@@ -3,7 +3,7 @@ extends RefCounted
 ## Messaggi binari a lunghezza verificata. Nessuna deserializzazione di oggetti.
 
 const MAGIC := 0x50465053
-const VERSION := 5 ## Da aumentare a ogni modifica incompatibile.
+const VERSION := 6 ## Da aumentare a ogni modifica incompatibile.
 
 enum C2S { HELLO = 1, COMMANDS = 2 }
 enum S2C { WELCOME = 1, REJECT = 2, SNAPSHOT = 3, EVENTS = 4 }

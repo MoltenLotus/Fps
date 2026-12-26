@@ -350,6 +350,43 @@ func test_r21_ricarica() -> void:
 	check(r.sim.dry and r.sim.shot == null, "sparo in ricarica: scatto a vuoto")
 
 
+## La ricarica toglie la mira un passo alla volta, come rilasciando il tasto; se resta tenuto si
+## rientra a ricarica finita. Vale anche per la velocità a terra.
+func test_r21_ricarica_toglie_la_mira() -> void:
+	for weapon in 3:
+		var r := SimRig.new()
+		r.s.weapon = weapon
+		var w := r.cfg.weapons[weapon]
+		var full := w.aim_ticks
+		check(_step(r, FIRE) != null, "%s: un colpo" % w.name)
+		r.run(90, F, AIM)
+		check(r.s.aim == full, "%s: in mira" % w.name)
+		spec(r.s.horizontal_speed(), 3.5, "%s: velocità in mira" % w.name)
+		_step(r, AIM | R, F)
+		check(r.s.reload == w.reload_ticks, "%s: ricarica iniziata" % w.name)
+		for i in range(1, w.reload_ticks):
+			_step(r, AIM, F)
+			if not check(r.s.aim == maxi(full - i, 0) and WeaponSim.spread(r.s, r.cfg) == w.spread_move, "%s: passo %d di ricarica, mira %d" % [w.name, i, r.s.aim]):
+				break
+		check(r.s.reload == 1, "%s: ricarica quasi finita" % w.name)
+		spec(r.s.horizontal_speed(), 5.0, "%s: velocità in ricarica" % w.name)
+		r.run(full, F, AIM)
+		check(r.s.reload == 0 and r.s.aim == full, "%s: rientrati in mira dopo %d passi (%d)" % [w.name, full, r.s.aim])
+		r.run(30, F, AIM)
+		spec(r.s.horizontal_speed(), 3.5, "%s: di nuovo lenti" % w.name)
+		# Tasto lasciato durante la ricarica: non si rientra.
+		_step(r, FIRE)
+		r.run(90)
+		_step(r, AIM | R)
+		r.run(10, N, AIM)
+		r.run(w.reload_ticks + full)
+		check(r.s.reload == 0 and r.s.aim == 0, "%s: tasto lasciato, niente mira" % w.name)
+	# Anche quando parte da sola, a caricatore vuoto.
+	var e := SimRig.new()
+	_shots(e, 200, FIRE | AIM)
+	check(e.s.reload > 0 and e.s.aim == 0, "ricarica da sola: fuori dalla mira")
+
+
 func test_r21_cambio_arma() -> void:
 	var r := SimRig.new()
 	r.run(20, N, AIM)

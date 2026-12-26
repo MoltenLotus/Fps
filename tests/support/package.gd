@@ -9,6 +9,7 @@ const RUNTIME := ".local/share/godot/export_templates/4.8.stable/linux_release.x
 const MAGIC := 0x43504447 ## "GDPC"
 ## Non finiscono nel pacchetto (exclude_filter in export_presets.cfg).
 const NOT_SOURCES := ["build", "docs", "tests"]
+const BOTS := 3 ## Quelli che `--ospita` aggiunge con le impostazioni predefinite.
 
 
 static func runtime() -> String:
@@ -67,6 +68,36 @@ static func check_digest(exe: String) -> String:
 	return "" if FileAccess.get_sha256(exe) == want else "contenuto diverso da quello creato"
 
 
+## Direzione, su 16, con più spazio davanti a chi è appena entrato.
+static func _open_way(c: GameClient) -> float:
+	var best := -1.0
+	var out := 0.0
+	for k in 16:
+		var yaw := k * TAU / 16
+		var free := 100.0
+		for side: float in [-0.4, 0.0, 0.4]:
+			for height: float in [0.2, 1.0, 1.7]:
+				var from := c.state.pos + Vector3(side * cos(yaw), height, -side * sin(yaw))
+				var hit := c.sim.world.ray(from, from + Vector3(-sin(yaw), 0, -cos(yaw)) * 30.0)
+				if not hit.is_empty():
+					free = minf(free, from.distance_to(hit.position))
+		if free > best:
+			best = free
+			out = yaw
+	return out
+
+
+static func _watch(c: GameClient, others: Dictionary) -> void:
+	for id: int in c.remote_ids():
+		var at := c.remote_view(id, c.render_tick()).pos
+		var seen: Array = others.get_or_add(id, [at, 0.0])
+		seen[1] = maxf(seen[1], at.distance_to(seen[0]))
+
+
+static func _moving(others: Dictionary) -> int:
+	return others.values().filter(func(seen: Array) -> bool: return seen[1] > 1.0).size()
+
+
 ## Avvia i dati estratti con il motore Linux e prova a entrarci in partita. Vuoto se riesce.
 static func play(tree: SceneTree, exe: String) -> String:
 	var dir := "/tmp/pacchetto_fps_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
@@ -95,17 +126,36 @@ static func play(tree: SceneTree, exe: String) -> String:
 		c.tick(PlayerCmd.new())
 		await tree.physics_frame
 	var alive := OS.is_process_running(pid)
+	var others := {} ## id -> [primo posto, distanza massima da lì]
+	var speed := 0.0
 	if c != null and c.ready:
+		# Dove la strada è libera, da qualunque punto si parta. Intanto si guarda chi altro si muove.
+		var yaw := _open_way(c)
 		for i in 60:
-			c.tick(PlayerCmd.make(Vector2(0, 1), 0.0, 0.0, 0))
+			_watch(c, others)
+			c.tick(PlayerCmd.make(Vector2(0, 1), yaw, 0.0, 0))
+			await tree.physics_frame
+		speed = c.state.horizontal_speed()
+		# I bot possono fermarsi un momento: hanno tempo per farsi vedere in moto.
+		for i in 300:
+			_watch(c, others)
+			if _moving(others) >= BOTS:
+				break
+			c.tick(PlayerCmd.new())
 			await tree.physics_frame
 	var log_ := FileAccess.get_file_as_string(dir + "/registro.txt")
 	if not alive:
 		problem = "il gioco estratto si chiude da solo"
 	elif not c.ready:
 		problem = "non si entra nella partita ospitata dal pacchetto"
-	elif c.remote_ids().size() != 1 or c.state.horizontal_speed() < 4.0:
-		problem = "partita del pacchetto non funzionante"
+	elif others.size() != 1 + BOTS or c.remote_ids().size() != 1 + BOTS:
+		problem = "attesi chi ospita e %d bot, visti %s" % [BOTS, others.keys()]
+	elif c.scores.filter(func(v: Protocol.Score) -> bool: return v.bot).size() != BOTS or c.phase != Protocol.Phase.PLAYING:
+		problem = "classifica o fase del pacchetto sbagliate"
+	elif speed < 4.0:
+		problem = "nel pacchetto non ci si muove (%.1f m/s)" % speed
+	elif _moving(others) < BOTS:
+		problem = "i bot del pacchetto non si muovono: %s" % others
 	elif log_.contains("SCRIPT ERROR"):
 		problem = "errori di script nel pacchetto"
 	if c != null:

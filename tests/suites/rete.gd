@@ -558,7 +558,7 @@ func test_partita_piena_e_versione() -> void:
 	check(ninth.end_reason == GameClient.End.FULL, "il nono: Partita piena")
 	check(old.end_reason == GameClient.End.VERSION, "versione diversa rifiutata")
 	# Le versioni già consegnate hanno regole o messaggi diversi.
-	check(Protocol.VERSION == 5, "versione di rete 5")
+	check(Protocol.VERSION == 6, "versione di rete 6")
 	for v: int in [2, 3, 4]:
 		var delivered := lan.join(0, 0, 0, v)
 		lan.run(20)
@@ -905,6 +905,70 @@ func test_r25_colpi_mai_ripetuti() -> void:
 		unique[n] = true
 	check(numbers.size() > 100 and unique.size() == numbers.size(), "%d colpi mostrati, %d diversi" % [numbers.size(), unique.size()])
 	lan.close()
+
+
+## Ogni colpo partito sul server dopo la ricomparsa si vede sul client una volta sola, anche se è
+## partito prima che il client sapesse di essere vivo. Pressioni a ogni sfasamento possibile.
+func test_r25_colpi_dopo_la_ricomparsa() -> void:
+	for rtt: float in [0.0, 100.0]:
+		var early := [0]
+		var total := 0
+		for phase in 16:
+			var lan := Lan.new()
+			var c := lan.join(rtt)
+			var o := lan.join(rtt)
+			lan.run(90)
+			var p := lan.player(c)
+			lan.server._die(p, lan.player(o), Protocol.Hit.new())
+			lan.run(140)
+			check(c.state.dead, "ancora morto")
+			var numbers := []
+			var alive := [0]
+			c.respawned.connect(func() -> void: alive[0] = lan.server.tick_count)
+			c.fired.connect(func(s: Shot) -> void:
+				numbers.append(s.number)
+				early[0] += int(lan.server.tick_count == alive[0])
+				check(not c.state.dead and s.weapon == 0 and s.origin.distance_to(c.state.eyes(c.cfg)) < 1.0, "colpo %d dal posto nuovo" % s.number)
+				near(s.yaw, 0.5, 0.2, "nella direzione inviata"))
+			var first := p.state.shots
+			lan.run(80, func(k: int, _c: GameClient) -> PlayerCmd:
+				return PlayerCmd.make(Vector2.ZERO, 0.5, 0.0, FIRE if k == 0 and (lan.server.tick_count + phase) % 16 < 3 else 0))
+			lan.run(30)
+			total += numbers.size()
+			check(p.state.teleports == c.state.teleports and p.state.shots > first, "ricomparso, ha sparato")
+			check(numbers == range(first + 1, p.state.shots + 1), "%d ms, sfasamento %d: mostrati %s, sul server da %d a %d" % [rtt, phase, numbers, first + 1, p.state.shots])
+			lan.close()
+		if rtt > 0.0:
+			check(early[0] > 0, "la prova comprende colpi partiti prima che il client lo sapesse")
+		note("%d ms: %d colpi, %d mostrati insieme alla ricomparsa" % [rtt, total, early[0]])
+
+
+## I comandi di sparo inviati prima di sapere di essere morti arrivano al server dopo: non parte nulla.
+func test_colpo_arrivato_dopo_la_morte() -> void:
+	for weapon in 3:
+		var lan := Lan.new()
+		var c := lan.join(100.0)
+		var o := lan.join(100.0)
+		lan.run(90)
+		lan.run(60, func(k: int, _c: GameClient) -> PlayerCmd: return PlayerCmd.make(Vector2.ZERO, 0.0, 0.0, 0, weapon + 1 if k == 0 else 0))
+		var p := lan.player(c)
+		var mine := []
+		var seen := []
+		c.fired.connect(func(s: Shot) -> void: mine.append(s.number))
+		o.remote_fired.connect(func(s: Shot) -> void: seen.append(s.number))
+		# Il client preme adesso; il server lo dichiara morto prima che il comando arrivi.
+		var fire := func(k: int, _c: GameClient) -> PlayerCmd: return PlayerCmd.make(Vector2.ZERO, 0.0, 0.0, FIRE if k == 0 else 0)
+		lan.run(2, fire)
+		check(mine.size() == 1 and p.state.shots == 0, "arma %d: partito sul client, non ancora sul server" % weapon)
+		lan.server._die(p, lan.player(o), Protocol.Hit.new())
+		lan.run(60, fire)
+		check(c.state.dead and p.state.shots == 0 and p.state.ammo(c.cfg) == c.cfg.weapons[weapon].magazine, "arma %d: nessun colpo dopo la morte" % weapon)
+		check(seen.is_empty(), "arma %d: nessuno lo vede" % weapon)
+		check(c.state.shots == 0, "arma %d: il client si corregge" % weapon)
+		# Tasto mai lasciato: nemmeno la ricomparsa lo fa partire.
+		lan.run(160, fire)
+		check(not c.state.dead and p.state.shots == 0, "arma %d: dopo la ricomparsa bisogna ripremere" % weapon)
+		lan.close()
 
 
 ## Client truccato che manda comandi di sparo a raffica, a tratti o in ritardo.

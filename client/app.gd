@@ -111,8 +111,8 @@ func _physics_process(_delta: float) -> void:
 
 func _enter_arena() -> void:
 	var c := session.client
-	player_input.yaw = atan2(c.state.pos.x, c.state.pos.z)
-	player_input.pitch = 0.0
+	_face_center()
+	c.respawned.connect(_face_center) # Prima di GameView, che poi sposta la telecamera.
 	player_input.client = c
 	view = GameView.new()
 	view.client = c
@@ -122,6 +122,14 @@ func _enter_arena() -> void:
 	hud.client = c
 	hud.show()
 	resume()
+
+
+## All'ingresso e a ogni ricomparsa si guarda verso il centro dell'arena. Cambia solo lo sguardo
+## dei prossimi comandi: quelli già inviati restano com'erano.
+func _face_center() -> void:
+	var at := session.client.state.pos
+	player_input.yaw = atan2(at.x, at.z)
+	player_input.pitch = 0.0
 
 
 func _unhandled_input(event: InputEvent) -> void:

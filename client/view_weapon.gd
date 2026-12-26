@@ -254,7 +254,7 @@ func _pose(delta: float, s: PlayerState, w: WeaponDef, lowered: float, look: Vec
 	turn3 += Vector3(0.02, 0.05, 0.26) * smoothstep(0.0, 1.0, _slide) * free
 	at += Vector3(_sway.x * 0.25, -_sway.y * 0.25 + _drop, 0) * free
 	turn3 += Vector3(-_sway.y * 0.7, -_sway.x * 0.7, _sway.x * 0.5) * free
-	# Cambio e ricarica prevalgono sulla mira, che la simulazione ha già annullato.
+	# Cambio e ricarica prevalgono sulla mira, che la simulazione annulla.
 	at += Vector3(0.01, -0.26, 0.06) * lowered
 	turn3 += Vector3(-0.75, 0.15, 0.25) * lowered
 	var busy := _busy(s, w)

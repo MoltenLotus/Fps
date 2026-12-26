@@ -78,7 +78,7 @@ Ogni segnale di `GameClient` esce una volta sola.
 
 | Segnale | Quando |
 |---|---|
-| `fired(Shot)` | proprio colpo, nello stesso passo; mai ripetuto dalle riconciliazioni |
+| `fired(Shot)` | proprio colpo, nello stesso passo; mai ripetuto dalle riconciliazioni. I colpi partiti sul server appena ricomparsi, prima che il client lo sapesse, escono subito dopo `respawned` |
 | `dry_fired` | sparo premuto mentre si ricarica |
 | `remote_fired(Shot)` | colpo altrui, quando la sagoma mostrata arriva a quell'istante; `hits` dice quali pallini hanno ferito |
 | `hit_confirmed(Protocol.Hit)` | proprio colpo a segno: vittima, danno, testa, mortale |

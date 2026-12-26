@@ -14,6 +14,7 @@ var ticks := 0
 var duration := 0
 var stop_after := 0
 var remotes := -1
+var table := Vector2i(-1, -1) ## Bot e umani in partita.
 var was_ready := false
 var corr := Stats.new()
 var step_us := Stats.new()
@@ -98,10 +99,19 @@ func _server_tick() -> void:
 	if server.players.size() != remotes:
 		remotes = server.players.size()
 		emit("players", {"n": remotes})
+	var bots := server.players.values().filter(func(p: GameServer.Player) -> bool: return p.is_bot()).size()
+	_emit_table(bots, server.players.size() - bots)
 	if trace != null:
 		for id: int in server.players:
 			_store(server.tick_count, id, server.players[id])
 			_emit_rest(id, server.players[id].state)
+
+
+## Chi c'è in partita, a ogni cambiamento: il totale da solo non dice se un umano ha preso il posto di un bot.
+func _emit_table(bots: int, humans: int) -> void:
+	if table != Vector2i(bots, humans):
+		table = Vector2i(bots, humans)
+		emit("table", {"bots": bots, "humans": humans})
 
 
 func _client_tick() -> void:
@@ -123,6 +133,9 @@ func _client_tick() -> void:
 	if client.remote_ids().size() != remotes:
 		remotes = client.remote_ids().size()
 		emit("remotes", {"n": remotes})
+	if client.ready:
+		var bots := client.scores.filter(func(v: Protocol.Score) -> bool: return v.bot).size()
+		_emit_table(bots, client.scores.size() - bots)
 	if trace != null and client.ready:
 		var at := client.render_tick()
 		for id: int in client.remote_ids():
