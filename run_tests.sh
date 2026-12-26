@@ -11,7 +11,7 @@ GODOT="${GODOT:-$([ -x "$HOME/tools/godot" ] && echo "$HOME/tools/godot" || { [ 
 [ -n "$GODOT" ] || { echo "Godot non trovato: imposta la variabile GODOT."; exit 1; }
 
 # Le suite che misurano tempi reali girano dopo quelle di solo calcolo, per non contendersi il processore.
-RAPIDE=(movimento scivolata armi partita arena comandi rete)
+RAPIDE=(movimento scivolata armi partita bot arena comandi rete)
 A_TEMPO=(interfaccia processi prestazioni)
 LUNGHE=(qualita resistenza)
 case "${1:-tutte}" in

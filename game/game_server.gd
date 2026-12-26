@@ -72,6 +72,7 @@ var phase := Protocol.Phase.TRAINING
 var time_left := 0 ## Passi alla fine della partita o della classifica finale.
 var combat: Combat
 
+var _routes: ArenaRoutes
 var _shots: Array = [] ## Colpi del passo in corso: [Shot, istante mostrato].
 var _teleports := {} ## id -> ultimo contatore: chi riusa un identificativo non si confonde.
 var _bots_made := 0
@@ -105,6 +106,13 @@ func tick() -> void:
 	_update_match()
 	if tick_count % GameConfig.SNAPSHOT_EVERY == 0:
 		_send_snapshots()
+
+
+## Percorsi dei bot nel mondo in uso: si calcolano una volta sola, e solo se qualcuno li chiede.
+func routes() -> ArenaRoutes:
+	if _routes == null:
+		_routes = ArenaRoutes.new(world)
+	return _routes
 
 
 func close() -> void:

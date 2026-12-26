@@ -12,10 +12,10 @@ tastiera/pad ─ PlayerInput ─ PlayerCmd ─┬─ GameClient (predizione) ─
 |---|---|
 | `config/` | valori [REG]: `GameConfig` (movimento, vita, partita, rete) e `WeaponDef` in `weapons.gd` (una riga per arma) |
 | `sim/` | `PlayerSim.step(stato, comando)`, `WeaponSim` (arma), `Shot` (colpo e dispersione), `HitZones`, stato, comando, mondo fisico, comandi registrati |
-| `arena/` | `ArenaData` (geometria come dati) e `ArenaView` (disegno) |
+| `arena/` | `ArenaData` (geometria come dati), `ArenaRoutes` (percorsi dei bot come dati) e `ArenaView` (disegno) |
 | `net/` | messaggi binari, trasporti in memoria ed ENet, rete disturbata simulata |
 | `game/` | `GameServer`, `Combat` (compensazione e colpi), `GameClient`, `Session` (solo, ospita, entra) |
-| `bots/` | `BotBrain` (decide) e `BotView` (percepisce); vivono solo sul server |
+| `bots/` | `BotBrain` (decide), `BotView` (percepisce), `BotNav`, `BotFight`, `BotAim`, `BotSkill`; vivono solo sul server |
 | `client/` | applicazione, menu, HUD, input, telecamera, sagome |
 | `tests/` | suite, processi di prova, intermediario UDP, schermate |
 
@@ -64,7 +64,13 @@ tastiera/pad ─ PlayerInput ─ PlayerCmd ─┬─ GameClient (predizione) ─
 - A ogni passo il server chiama `BotBrain.think(vista) -> PlayerCmd` per tutti i bot, prima di muovere qualcuno, ed esegue il comando con la stessa simulazione. Niente `GameClient`, rete o predizione.
 - `BotBrain.create(difficoltà, seme)` è il punto in cui nascono i cervelli; le prove possono sostituirlo con `server.brain_factory`. Il caso si prende solo da `rng`.
 - **Confine della lealtà**: il cervello riceve solo la `BotView`. Pubblici: passo, stato proprio, vita propria, valori di gioco, geometria. `_server`, `_on_shot()`, `_on_damage()` e `_on_respawn()` sono riservati alla vista, che deve trasformarli in ciò che si vede o si sente davvero.
-- Ora il cervello è un segnaposto che sta fermo, e il menu non chiede ancora i bot.
+- **Percezione** (`BotView`): `contacts` contiene i nemici in vista o ricordati, fermi all'ultima posizione vista; `noise` lo sparo sentito, con errore; `hurt_from` la direzione dell'ultimo danno. Ogni nemico si cerca un passo su tre, a turno, con al massimo due raggi: il costo si distribuisce e una vista può arrivare 2 passi dopo, mai prima. Chi resta nascosto oltre mezzo secondo va riconosciuto da capo, con tutta la reazione.
+- **Decisione** (`BotBrain`): combatte chi ha notato, altrimenti va dove ha perso un nemico o sentito uno sparo, altrimenti gira l'arena. Il giro preferisce i passaggi speciali non ancora fatti e riprende dopo scontri e morti; se uno è vicino lo si usa anche sotto tiro.
+- **Spostamenti** (`BotNav`): strada più breve su `ArenaRoutes`, con costi un po' casuali, poi una piccola manovra per tipo di tratto (salto, jetpack, scivolata, muro). Un passaggio fallito pesa di più per 30 s. `stuck()` gira a ogni passo, anche in combattimento: chi resta in poco più di un metro per 1-2 s scatta verso la direzione più libera.
+- **Combattimento** (`BotFight`): convenienza di ogni arma da `WeaponDef` (danno, cadenza, cono, distanza comoda), quindi una quarta arma funziona da sola; movimento laterale, salti, spinte e scivolate a intervalli irregolari; raffiche con pause.
+- **Mira** (`BotAim`): rotazione con velocità e accelerazione limitate, bersaglio seguito con ritardo, errore che vaga lentamente. Il mirino può essere fuori senza che il bot lo sappia: spara quando crede di essere a segno.
+- **Bravura** (`BotSkill.ROWS`): una riga per difficoltà. `error` è tarato sulle percentuali di R27; va ritoccato se cambiano dispersione, rinculo o movimento, e lo dice la suite `bot`. Coraggio e gusti sulle armi variano da bot a bot.
+- Il menu non chiede ancora i bot.
 - `tests/support/duel.gd` mette in campo partecipanti comandati dalla prova con questo stesso aggancio.
 
 ## Eventi per il client
@@ -87,4 +93,4 @@ Ogni segnale di `GameClient` esce una volta sola.
 - Sul server gli eventi si accumulano e partono con l'aggiornamento, in un solo messaggio affidabile per client.
 
 ## Come estendere
-- **Mappe**: un altro elenco di pezzi come `ArenaData.pieces()`.
+- **Mappe**: un altro elenco di pezzi come `ArenaData.pieces()`, più punti e passaggi in `ArenaRoutes`: i tratti a piedi tra punti alla stessa quota si ricavano dalla geometria, i passaggi speciali si elencano. `bot:passaggi` prova che ognuno riesca.

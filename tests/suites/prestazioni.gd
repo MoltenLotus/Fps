@@ -74,6 +74,42 @@ func test_server_otto_fucili_a_pompa() -> void:
 	server.close()
 
 
+## R34: un umano in rete e 7 bot veri che combattono per 5 minuti simulati, ragionamento incluso.
+func test_server_sette_bot() -> void:
+	for difficulty: int in [BotBrain.Difficulty.NORMAL, BotBrain.Difficulty.HARD]:
+		var link := MemoryLink.new()
+		var server := GameServer.new([link] as Array[Transport], 7, difficulty, 50)
+		server.cfg.kills_to_win = 1000
+		var end := link.connect_client()
+		end.send(0, Protocol.hello(), true)
+		server.tick()
+		server.tick()
+		var driver := MixedDriver.new(900)
+		var human: GameServer.Player = server.players[1]
+		var t := Stats.new()
+		for i in range(1, 18001):
+			link.now_ms += 1000.0 / 60.0
+			var cmd := driver.next(human.state)
+			cmd.buttons |= PlayerCmd.FIRE if i % 60 < 20 else 0
+			cmd.seq = i
+			cmd.shown = (server.tick_count - 12) * 8 & 0xFFFF
+			end.send(0, Protocol.commands([cmd] as Array[PlayerCmd]), false)
+			end.down._queue.clear()
+			var t0 := Time.get_ticks_usec()
+			server.tick()
+			t.add((Time.get_ticks_usec() - t0) / 1000.0)
+		var shots := 0
+		var deaths := 0
+		for id: int in server.players:
+			shots += server.players[id].state.shots
+			deaths += server.players[id].score.deaths
+		check(server.players.size() == 8 and shots > 1500 and deaths > 20, "%d partecipanti, colpi %d, morti %d" % [server.players.size(), shots, deaths])
+		check(t.mean() < 4.0 and t.percentile(0.99) < 8.0, "passo del server: media %.3f ms, 99%% %.3f ms" % [t.mean(), t.percentile(0.99)])
+		note("7 bot (difficoltà %d) e un umano per 5 minuti: media %.3f ms, 99%% %.3f ms, massimo %.1f ms; %d colpi, %d morti" % [
+				difficulty, t.mean(), t.percentile(0.99), t.top(), shots, deaths])
+		server.close()
+
+
 func test_memoria_statica() -> void:
 	var r := AppRig.new(tree)
 	await r.solo()
