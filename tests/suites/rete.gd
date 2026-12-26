@@ -210,7 +210,8 @@ func test_comandi_assenti() -> void:
 	var lan := Lan.new()
 	var c := lan.join()
 	lan.run(30)
-	var fwd := func(_k: int, _c: GameClient) -> PlayerCmd: return PlayerCmd.make(F, 0, 0, S)
+	# Verso +X: 18 m liberi.
+	var fwd := func(_k: int, _c: GameClient) -> PlayerCmd: return PlayerCmd.make(F, -PI * 0.5, 0, S)
 	lan.run(30, fwd)
 	var p := lan.player(c)
 	check(p.state.horizontal_speed() > 7.0, "in sprint")
