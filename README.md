@@ -10,12 +10,17 @@ Base di uno sparatutto in prima persona con jetpack e corsa sui muri: un'arena d
 | Azione | Tastiera e mouse | Pad |
 |---|---|---|
 | Muoversi, guardare | W A S D, mouse | levetta sinistra, levetta destra |
-| Sprint | Shift sinistro (tenere) | L3 (attiva) |
+| Sprint | Shift sinistro (tenere) | L3 (attiva; ripremendo si spegne) |
 | Salto; in aria, ripremuto e tenuto: jetpack; sul muro: salto dal muro | Spazio | A / Croce |
-| Abbassarsi; in sprint: scivolata | Ctrl sinistro (tenere) | B / Cerchio (tenere) |
+| Abbassarsi (senza sprint) | Ctrl sinistro (tenere) | B / Cerchio (tenere) |
+| Scivolare (in sprint, o in aria dopo uno sprint) | Ctrl sinistro (basta un tocco) | B / Cerchio (basta un tocco) |
 | Pausa | Esc | Menu / Options |
 
 In alto a destra compaiono i fotogrammi al secondo (FPS), al massimo quelli del monitor; si spengono da **Impostazioni**, voce "Mostra FPS".
+
+La scivolata richiede lo sprint: attivalo, poi premi Cerchio. Premendolo durante un salto partito in sprint, si scivola all'atterraggio. Alla fine lo sprint riprende da solo; con il pad si spegne fermandosi, indietreggiando o ripremendo L3.
+
+In sprint la visuale oscilla appena, per distinguere la corsa veloce dal passo normale: si spegne da **Impostazioni**, voce "Oscillazione in corsa".
 
 La corsa sui muri parte da sola: salta accanto a una parete tenendo premuto avanti. Le pareti pensate per correrci sono verde acqua.
 
@@ -23,7 +28,7 @@ La corsa sui muri parte da sola: salta accanto a una parete tenendo premuto avan
 1. Chi ospita sceglie **Ospita**, comunica uno degli indirizzi mostrati e preme **Avvia partita**. Se Windows chiede il permesso per la rete, va accettato.
 2. Gli altri scelgono **Entra**, scrivono l'indirizzo e confermano.
 
-Da case diverse può servire aprire la porta **UDP 24567** sul router di chi ospita e dare agli altri l'indirizzo pubblico; con alcuni operatori non basta. Se chi ospita esce, la partita finisce. Tutti devono avere la stessa versione.
+Da case diverse può servire aprire la porta **UDP 24567** sul router di chi ospita e dare agli altri l'indirizzo pubblico; con alcuni operatori non basta. Se chi ospita esce, la partita finisce. Tutti devono avere la stessa versione: con la nuova scivolata quelle precedenti non si collegano più.
 
 Limiti noti:
 - Si usano solo indirizzi IPv4.
@@ -37,7 +42,7 @@ Limiti noti:
 ./run_tests.sh rapida     # senza le due prove di rete lunghe: circa 1 minuto
 ./run_tests.sh movimento  # una o più suite; "movimento:r5" filtra per nome
 ```
-Codice di uscita: 0 se tutto passa, 1 se qualcosa fallisce, 3 se qualche prova non si è potuta eseguire (compare come `SALTATA` e l'esito è `INCOMPLETO`). Suite: `movimento`, `arena`, `comandi`, `interfaccia`, `rete` (tempo simulato), `processi` (processi separati), `prestazioni`, `qualita` (R15, 5 minuti reali), `resistenza` (200 ms e 5%, 1 minuto). La prova del pacchetto estrae i dati dall'eseguibile e li fa girare con il motore Linux di distribuzione (`linux_release.x86_64`, nei modelli di esportazione di Godot); se manca, o se l'eseguibile è assente o più vecchio dei sorgenti, risulta non eseguita. Servono Linux, `xvfb-run` (il contatore FPS si prova in una finestra vera) e Godot 4.8, indicato con la variabile `GODOT` se non è nel PATH.
+Codice di uscita: 0 se tutto passa, 1 se qualcosa fallisce, 3 se qualche prova non si è potuta eseguire (compare come `SALTATA` e l'esito è `INCOMPLETO`). Suite: `movimento`, `scivolata` (dal tasto alla rete), `arena`, `comandi`, `interfaccia`, `rete` (tempo simulato), `processi` (processi separati), `prestazioni`, `qualita` (R15, 5 minuti reali), `resistenza` (200 ms e 5%, 1 minuto). La prova del pacchetto estrae i dati dall'eseguibile e li fa girare con il motore Linux di distribuzione (`linux_release.x86_64`, nei modelli di esportazione di Godot); se manca, o se l'eseguibile è assente o più vecchio dei sorgenti, risulta non eseguita. Servono Linux, `xvfb-run` (il contatore FPS si prova in una finestra vera) e Godot 4.8, indicato con la variabile `GODOT` se non è nel PATH.
 
 Schermate per il controllo visivo:
 ```

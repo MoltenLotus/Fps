@@ -556,6 +556,11 @@ func test_partita_piena_e_versione() -> void:
 	lan.run(20)
 	check(ninth.end_reason == GameClient.End.FULL, "il nono: Partita piena")
 	check(old.end_reason == GameClient.End.VERSION, "versione diversa rifiutata")
+	# La versione 2, già consegnata, ha regole di movimento diverse.
+	check(Protocol.VERSION == 3, "versione di rete 3")
+	var delivered := lan.join(0, 0, 0, 2)
+	lan.run(20)
+	check(delivered.end_reason == GameClient.End.VERSION, "versione 2 rifiutata con il suo motivo")
 	for i in 8:
 		check(lan.clients[i].status == P and lan.clients[i].remote_ids().size() == 7, "gli altri non ne risentono")
 	var spots := {}
