@@ -11,6 +11,8 @@ var _eye := GameConfig.new().stand_eye
 var _roll := 0.0
 var _last_y := NAN
 var _step_offset := 0.0
+var _bob_weight := 0.0 ## 0 = nessuna oscillazione, 1 = piena.
+var _bob_time := 0.0
 
 
 func _ready() -> void:
@@ -47,8 +49,29 @@ func _update_camera(delta: float, fraction: float) -> void:
 	var eye := client.cfg.crouch_eye if s.crouched else client.cfg.stand_eye
 	_eye = lerpf(_eye, eye, 1.0 - exp(-16.0 * delta))
 	_roll = move_toward(_roll, target_roll(s), deg_to_rad(GameConfig.WALL_TILT_DEG) / GameConfig.WALL_TILT_TIME * delta)
-	camera.position = pos + Vector3(0, _eye + _step_offset, 0)
-	camera.rotation = Vector3(player_input.pitch, player_input.yaw, _roll)
+	var bob := _update_bob(delta, s)
+	var right := Vector3(cos(player_input.yaw), 0, -sin(player_input.yaw))
+	camera.position = pos + Vector3(0, _eye + _step_offset + bob.y, 0) + right * bob.x
+	camera.rotation = Vector3(player_input.pitch, player_input.yaw, _roll + bob.z)
+
+
+## Oscillazione leggerissima in sprint: x laterale, y verticale (metri), z inclinazione.
+## Si somma alla telecamera a cose fatte: non entra in gradini, muri, occhi, mira o simulazione.
+func _update_bob(delta: float, s: PlayerState) -> Vector3:
+	if not player_input.settings.sprint_bob:
+		_bob_weight = 0.0
+	else:
+		var on := player_input.enabled and s.mode == PlayerState.Mode.GROUND and s.sprinting \
+				and s.horizontal_speed() >= GameConfig.BOB_MIN_SPEED
+		_bob_weight = move_toward(_bob_weight, float(on), delta / (GameConfig.BOB_IN_TIME if on else GameConfig.BOB_OUT_TIME))
+	if _bob_weight == 0.0:
+		_bob_time = 0.0
+		return Vector3.ZERO
+	# Il giro completo dura due oscillazioni verticali.
+	_bob_time = fmod(_bob_time + delta, 2.0 / GameConfig.BOB_RATE)
+	var half := PI * GameConfig.BOB_RATE * _bob_time
+	return Vector3(sin(half) * GameConfig.BOB_LATERAL, sin(half * 2.0) * GameConfig.BOB_VERTICAL,
+			-sin(half) * deg_to_rad(GameConfig.BOB_ROLL_DEG)) * _bob_weight
 
 
 ## Inclinazione dal lato opposto al muro, relativa a dove si guarda.

@@ -7,6 +7,7 @@ var mouse_sens := GameConfig.MOUSE_SENS_DEFAULT
 var pad_sens := GameConfig.PAD_SENS_DEFAULT
 var last_ip := ""
 var show_fps := true
+var sprint_bob := true
 
 
 func load_file() -> void:
@@ -23,6 +24,9 @@ func load_file() -> void:
 	var fps: Variant = json.data.get("mostra_fps")
 	if fps is bool:
 		show_fps = fps
+	var bob: Variant = json.data.get("oscillazione_corsa")
+	if bob is bool:
+		sprint_bob = bob
 
 
 func save_file() -> void:
@@ -31,7 +35,7 @@ func save_file() -> void:
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_string(JSON.stringify({"sensibilita_mouse": mouse_sens, "sensibilita_pad": pad_sens, "ultimo_ip": last_ip, "mostra_fps": show_fps}, "\t"))
+	f.store_string(JSON.stringify({"sensibilita_mouse": mouse_sens, "sensibilita_pad": pad_sens, "ultimo_ip": last_ip, "mostra_fps": show_fps, "oscillazione_corsa": sprint_bob}, "\t"))
 	f.close()
 	DirAccess.rename_absolute(tmp, path)
 

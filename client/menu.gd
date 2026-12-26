@@ -120,12 +120,18 @@ func show_settings(back: Callable) -> void:
 	_slider(box, "Sensibilità pad", app.settings.pad_sens, func(v: float) -> void: app.settings.pad_sens = v)
 	var fps := _button(box, _fps_label(), func() -> void: app.settings.show_fps = not app.settings.show_fps)
 	fps.pressed.connect(func() -> void: fps.text = _fps_label())
+	var bob := _button(box, _bob_label(), func() -> void: app.settings.sprint_bob = not app.settings.sprint_bob)
+	bob.pressed.connect(func() -> void: bob.text = _bob_label())
 	_button(box, "Indietro", _back)
 	_focus_first(box)
 
 
 func _fps_label() -> String:
 	return "Mostra FPS: %s" % ("acceso" if app.settings.show_fps else "spento")
+
+
+func _bob_label() -> String:
+	return "Oscillazione in corsa: %s" % ("accesa" if app.settings.sprint_bob else "spenta")
 
 
 func show_pause() -> void:

@@ -1,5 +1,5 @@
 extends TestSuite
-## R10, R11, R11b, R13 lato menu, R1 campo visivo e R6 inclinazione della visuale.
+## R7b, R10, R11, R11b, R13 lato menu, R1 campo visivo e R6 inclinazione della visuale.
 
 const PATH := "user://prova_impostazioni.json"
 
@@ -73,7 +73,7 @@ func test_menu_tastiera() -> void:
 	await r.tap_key(KEY_ENTER)
 	check(m.screen == "main", "dal campo IP a Indietro")
 	await _choose(r, "Impostazioni")
-	await _walk(r, "settings", ["HSlider", "HSlider", "Mostra FPS: acceso", "Indietro"])
+	await _walk(r, "settings", ["HSlider", "HSlider", "Mostra FPS: acceso", "Oscillazione in corsa: accesa", "Indietro"])
 	for name: String in ["mouse_sens", "pad_sens"]:
 		var before: float = r.app.settings.get(name)
 		await r.tap_key(KEY_RIGHT)
@@ -99,7 +99,7 @@ func test_menu_tastiera() -> void:
 	await r.tap_key(KEY_ESCAPE)
 	await _walk(r, "pause", ["Riprendi", "Impostazioni", "Torna al menu"])
 	await _choose(r, "Impostazioni")
-	await _walk(r, "settings", ["HSlider", "HSlider", "Mostra FPS: acceso", "Indietro"])
+	await _walk(r, "settings", ["HSlider", "HSlider", "Mostra FPS: acceso", "Oscillazione in corsa: accesa", "Indietro"])
 	await _choose(r, "Indietro")
 	await _choose(r, "Riprendi")
 	check(not r.app.paused and m.screen == "", "Riprendi")
@@ -359,6 +359,14 @@ func _load_settings() -> Settings:
 
 ## Dal menu e dalla pausa, con ciascun dispositivo; poi la scelta si ritrova nel file.
 func test_fps_interruttore() -> void:
+	await _check_switch("Mostra FPS: ", "acceso", "spento", "show_fps")
+
+
+func test_oscillazione_interruttore() -> void:
+	await _check_switch("Oscillazione in corsa: ", "accesa", "spenta", "sprint_bob")
+
+
+func _check_switch(label: String, on: String, off: String, key: String) -> void:
 	DirAccess.remove_absolute(PATH)
 	for device: String in ["tastiera", "pad", "mouse"]:
 		for in_game: bool in [false, true]:
@@ -370,18 +378,204 @@ func test_fps_interruttore() -> void:
 			var where := "%s, %s" % [device, "pausa" if in_game else "menu"]
 			await _use(r, device, "Impostazioni")
 			check(r.app.menu.screen == "settings", "%s: impostazioni aperte" % where)
-			await _use(r, device, "Mostra FPS: acceso")
-			check(not r.app.settings.show_fps and r.focused() == "Mostra FPS: spento", "%s: spento ('%s')" % [where, r.focused()])
+			await _use(r, device, label + on)
+			check(not r.app.settings.get(key) and r.focused() == label + off, "%s: spento ('%s')" % [where, r.focused()])
 			await _use(r, device, "Indietro")
-			check(not _load_settings().show_fps, "%s: spento nel file" % where)
+			check(not _load_settings().get(key), "%s: spento nel file" % where)
 			await _use(r, device, "Impostazioni")
-			await _use(r, device, "Mostra FPS: spento")
-			check(r.app.settings.show_fps and r.focused() == "Mostra FPS: acceso", "%s: riacceso ('%s')" % [where, r.focused()])
+			await _use(r, device, label + off)
+			check(r.app.settings.get(key) and r.focused() == label + on, "%s: riacceso ('%s')" % [where, r.focused()])
 			await _use(r, device, "Indietro")
-			check(_load_settings().show_fps, "%s: acceso nel file" % where)
+			check(_load_settings().get(key), "%s: acceso nel file" % where)
 			await r.close()
 	mouse_at(Vector2(1200, 10), Vector2.ZERO)
 	DirAccess.remove_absolute(PATH)
+
+
+## Voce assente o rovinata: accesa, con gli altri valori conservati.
+func test_oscillazione_impostazione() -> void:
+	DirAccess.remove_absolute(PATH)
+	var s := _load_settings()
+	check(s.sprint_bob, "file mancante: accesa")
+	s.sprint_bob = false
+	s.save_file()
+	check(not _load_settings().sprint_bob and _load_settings().show_fps, "spenta e ricaricata")
+	for extra: String in ["", ", \"oscillazione_corsa\": null", ", \"oscillazione_corsa\": \"false\"", ", \"oscillazione_corsa\": 0"]:
+		var f := FileAccess.open(PATH, FileAccess.WRITE)
+		f.store_string("{\"sensibilita_mouse\": 7.3, \"sensibilita_pad\": 0.4, \"ultimo_ip\": \"10.0.0.7\", \"mostra_fps\": false%s}" % extra)
+		f.close()
+		var u := _load_settings()
+		check(u.sprint_bob, "file vecchio: accesa (%s)" % extra)
+		check(u.mouse_sens == 7.3 and u.pad_sens == 0.4 and u.last_ip == "10.0.0.7" and not u.show_fps, "altri valori conservati (%s)" % extra)
+	DirAccess.remove_absolute(PATH)
+
+
+## Partita ferma, telecamera avanzata a mano: stato imposto e tempo esatto.
+func _still_view() -> AppRig:
+	var r := AppRig.new(tree)
+	await r.solo()
+	r.app.set_physics_process(false)
+	r.app.view.set_process(false)
+	r.app.player_input.yaw = 0.7
+	r.app.player_input.pitch = -0.4
+	r.state().mode = PlayerState.Mode.GROUND
+	_sprinting(r.state(), true)
+	return r
+
+
+func _sprinting(s: PlayerState, on: bool) -> void:
+	s.sprinting = on
+	s.vel = Vector3(0, 0, -7.5 if on else -5.0)
+
+
+## Un fotogramma; restituisce lo scarto dalla posa di base: laterale, verticale, inclinazione in gradi.
+func _bob(r: AppRig, delta: float) -> Vector3:
+	var v := r.app.view
+	v._update_camera(delta, 1.0)
+	var c := r.app.session.client
+	var d := v.camera.position - (c.previous_pos.lerp(c.state.pos, 1.0) + c.visual_offset + Vector3(0, v._eye + v._step_offset, 0))
+	var right := Vector3(cos(0.7), 0, -sin(0.7))
+	check((d - right * d.dot(right) - Vector3(0, d.y, 0)).length() < 1e-5, "nessuno spostamento avanti o indietro")
+	return Vector3(d.dot(right), d.y, rad_to_deg(v.camera.rotation.z - v._roll))
+
+
+func test_oscillazione_ampiezza_e_ritmo() -> void:
+	var r := await _still_view()
+	var fov := r.app.view.camera.fov
+	for fps: int in [30, 60, 144]:
+		_sprinting(r.state(), false)
+		for i in fps:
+			_bob(r, 1.0 / fps)
+		_sprinting(r.state(), true)
+		var top := Vector3.ZERO
+		var low := Vector3.ZERO
+		var rises := [0, 0]
+		var was := Vector3.ZERO
+		var jump := 0.0
+		for i in fps * 8:
+			var b := _bob(r, 1.0 / fps)
+			var t := (i + 1.0) / fps
+			if t < 0.24:
+				check(absf(b.y) <= 0.012 * t / 0.25 + 1e-5, "%d fps: compare gradualmente" % fps)
+			jump = maxf(jump, absf(b.y - was.y))
+			rises[0] += int(was.y <= 0.0 and b.y > 0.0)
+			rises[1] += int(was.x <= 0.0 and b.x > 0.0)
+			top = top.max(b)
+			low = low.min(b)
+			was = b
+		for k in 3:
+			var want: float = [0.006, 0.012, 0.2][k]
+			var tol: float = want * 0.05
+			between(top[k], want - tol, want + 1e-5, "%d fps: massimo %d" % [fps, k])
+			between(-low[k], want - tol, want + 1e-5, "%d fps: minimo %d" % [fps, k])
+		near(rises[0] / 8.0, 2.5, 0.13, "%d fps: oscillazioni verticali al secondo" % fps)
+		near(rises[1] / 8.0, 1.25, 0.13, "%d fps: oscillazioni laterali al secondo" % fps)
+		check(jump <= 0.012 * TAU * 2.5 / fps * 1.3, "%d fps: nessun salto (%.4f m)" % [fps, jump])
+		# Svanisce in 0,2 s, poi zero esatto.
+		_sprinting(r.state(), false)
+		for i in ceili(fps * 0.2) + 1:
+			var b := _bob(r, 1.0 / fps)
+			check(absf(b.y - was.y) <= 0.012 * (TAU * 2.5 + 5.0) / fps, "%d fps: svanisce senza salti" % fps)
+			was = b
+		check(r.app.view._update_bob(1.0 / fps, r.state()) == Vector3.ZERO, "%d fps: zero esatto dopo 0,2 s" % fps)
+		note("%d fps: ±%.2f cm verticale, ±%.2f cm laterale, ±%.2f°" % [fps, top.y * 100, top.x * 100, top.z])
+	check(r.app.view.camera.fov == fov, "campo visivo invariato")
+	near(r.app.view.camera.rotation.x, -0.4, 1e-5, "mira verticale invariata")
+	near(r.app.view.camera.rotation.y, 0.7, 1e-5, "mira orizzontale invariata")
+	await r.close()
+
+
+func test_oscillazione_solo_in_sprint() -> void:
+	var r := await _still_view()
+	var s := r.state()
+	for case: Array in [["fermo", PlayerState.Mode.GROUND, false, 0.0], ["passo normale", PlayerState.Mode.GROUND, false, 5.0],
+			["sprint lento", PlayerState.Mode.GROUND, true, 5.4], ["scivolata", PlayerState.Mode.SLIDE, false, 9.0],
+			["in aria", PlayerState.Mode.AIR, false, 7.5], ["in aria, stato di sprint", PlayerState.Mode.AIR, true, 7.5], ["muro", PlayerState.Mode.WALL, false, 8.0]]:
+		s.mode = PlayerState.Mode.GROUND
+		_sprinting(s, true)
+		var seen := 0.0
+		for i in 60:
+			seen = maxf(seen, absf(_bob(r, 1.0 / 60.0).y))
+		check(seen > 0.011, "in sprint oscilla")
+		s.mode = case[1]
+		s.sprinting = case[2]
+		s.vel = Vector3(0, 0, -case[3])
+		for i in 13:
+			_bob(r, 1.0 / 60.0)
+		for i in 60:
+			if not check(r.app.view._update_bob(1.0 / 60.0, s) == Vector3.ZERO, "%s: nessuna oscillazione" % case[0]):
+				break
+	# Pausa e interruttore.
+	s.mode = PlayerState.Mode.GROUND
+	_sprinting(s, true)
+	for i in 20:
+		_bob(r, 1.0 / 60.0)
+	r.app.player_input.enabled = false
+	for i in 13:
+		_bob(r, 1.0 / 60.0)
+	check(r.app.view._update_bob(1.0 / 60.0, s) == Vector3.ZERO, "in pausa niente")
+	r.app.player_input.enabled = true
+	for i in 20:
+		_bob(r, 1.0 / 60.0)
+	check(r.app.view._update_bob(1.0 / 60.0, s) != Vector3.ZERO, "di nuovo attiva")
+	r.app.settings.sprint_bob = false
+	check(r.app.view._update_bob(1.0 / 60.0, s) == Vector3.ZERO, "spenta: subito zero")
+	await r.close()
+
+
+## Stesso percorso, opzione accesa e spenta: gradini, muro, scivolata, salto e parete frontale.
+## Comandi, simulazione e posizione inviata identici; la telecamera differisce solo dell'oscillazione.
+func test_oscillazione_solo_visiva() -> void:
+	var pieces := [ArenaData.box("a", Vector3(-3, 0, -12), Vector3(3, 0.3, -9)), ArenaData.box("b", Vector3(-1.1, 0, -60), Vector3(-0.6, 20, -14)),
+			ArenaData.box("c", Vector3(-20, 0, -72), Vector3(20, 9, -71))]
+	var r := SlideRig.new(tree)
+	var runs := []
+	var modes := {}
+	for on: bool in [true, false]:
+		r.app.settings.sprint_bob = on
+		r.begin(true, pieces)
+		var v := r.app.view
+		v.set_process(false)
+		var out := []
+		r.forward(true)
+		for i in 700:
+			match i:
+				10: r.button(JOY_BUTTON_LEFT_STICK, true)
+				160, 330: r.jump(true)
+				162, 332: r.jump(false)
+				435, 640: r.crouch(true)
+				437, 642: r.crouch(false)
+			r.axis(JOY_AXIS_RIGHT_Y, 0.4 * sin(i * 0.05))
+			r.run(1)
+			r.app.player_input._process(1.0 / 60.0)
+			v._update_camera(1.0 / 60.0, 1.0)
+			var c: PlayerCmd = r.app.session.client._pending[-1]
+			var s := r.state()
+			modes[s.mode] = true
+			var sent: PlayerState = r.app.session.server.players[r.app.session.client.id].state
+			out.append([[s.pos, s.vel, s.mode, s.fuel, sent.pos, c.yaw, c.pitch, c.buttons, c.move_y, r.app.player_input.pitch,
+					v.camera.rotation.x, v.camera.rotation.y, v._eye, v._step_offset, v._roll], v.camera.position, v.camera.rotation.z,
+					s.mode == PlayerState.Mode.GROUND and s.sprinting and s.horizontal_speed() >= 5.5])
+		runs.append(out)
+		r.release()
+		r.axis(JOY_AXIS_RIGHT_Y, 0.0)
+	var idle_ticks := 0
+	var moved := 0.0
+	for i in 700:
+		var a: Array = runs[0][i]
+		var b: Array = runs[1][i]
+		if not check(a[0] == b[0], "passo %d: comandi, simulazione o mira diversi" % i):
+			break
+		var d: Vector3 = a[1] - b[1]
+		idle_ticks = 0 if a[3] else idle_ticks + 1
+		moved = maxf(moved, absf(d.y))
+		check(absf(d.y) <= 0.01201 and Vector2(d.x, d.z).length() <= 0.00601 and absf(rad_to_deg(a[2] - b[2])) <= 0.2001, "passo %d: oltre l'ampiezza" % i)
+		if idle_ticks > 13 and not check(d == Vector3.ZERO and a[2] == b[2], "passo %d: fuori dallo sprint deve essere zero" % i):
+			break
+	check(moved > 0.011, "l'oscillazione c'è (%.4f m)" % moved)
+	check(modes.size() == 4, "percorso con corsa, aria, scivolata e muro: %s" % [modes.keys()])
+	check(idle_ticks > 60 and r.state().pos.z > -71.0, "alla fine preme contro la parete, senza oscillare")
+	await r.close()
 
 
 ## Raggiunge una voce e la conferma usando un solo dispositivo.
