@@ -1,6 +1,6 @@
 # Progetto FPS
 
-Sparatutto in prima persona con jetpack e corsa sui muri: tutti contro tutti in un'arena di prova, da soli contro i bot o in rete, fino a 8 partecipanti. Nome provvisorio. Requisiti in `docs/requisiti-parte-1.md` e `docs/requisiti-parte-2.md`, struttura del codice in `docs/architettura.md`.
+Sparatutto in prima persona con jetpack e corsa sui muri: tutti contro tutti in un'arena di prova, da soli contro i bot o in rete, fino a 8 partecipanti. Nome provvisorio. Requisiti in `docs/requisiti-parte-1.md`, `docs/requisiti-parte-2.md` e `docs/requisiti-parte-3.md`, struttura del codice in `docs/architettura.md`.
 
 ## Avviare
 - **Windows**: apri `build/windows/ProgettoFPS.exe` (si crea con `./build_windows.sh`). Il file non è firmato, quindi Windows può mostrare un avviso al primo avvio.
@@ -11,7 +11,7 @@ Sparatutto in prima persona con jetpack e corsa sui muri: tutti contro tutti in 
 |---|---|---|
 | Muoversi, guardare | W A S D, mouse | levetta sinistra, levetta destra |
 | Sprint | Shift sinistro (tenere) | L3 (basta un tocco; ripremendo resta attivo) |
-| Salto; in aria, ripremuto e tenuto: jetpack; sul muro: salto dal muro | Spazio | A / Croce |
+| Salto; vicino a un ostacolo: scavalca o arrampica; in aria, ripremuto e tenuto: jetpack; sul muro: salto dal muro | Spazio | A / Croce |
 | Abbassarsi (senza sprint) | Ctrl sinistro (tenere) | B / Cerchio (tenere) |
 | Scivolare (in sprint, o in aria dopo uno sprint) | Ctrl sinistro (basta un tocco) | B / Cerchio (basta un tocco) |
 | Sparare | tasto sinistro | RT / R2 |
@@ -26,6 +26,8 @@ In alto a destra compaiono i fotogrammi al secondo (FPS), al massimo quelli del 
 La scivolata richiede lo sprint: attivalo, poi premi Cerchio. Premendolo durante un salto partito in sprint, si scivola all'atterraggio. Alla fine lo sprint riprende da solo; con il pad dura finché si avanza: finisce lasciando la levetta o tenendola tutta di lato per più di un quarto di secondo, oppure subito andando indietro, e per ripartire si ripreme L3. L3 vale anche se premuto un attimo prima di spingere la levetta in avanti.
 
 In sprint la visuale oscilla appena, per distinguere la corsa veloce dal passo normale: si spegne da **Impostazioni**, voce "Oscillazione in corsa".
+
+Per superare un ostacolo spingi verso di esso e premi il salto: quelli bassi e sottili si **scavalcano** senza perdere velocità, sugli altri, fino a 1,9 m, ci si **arrampica**. Funziona anche in volo, tenendo il salto, se il bordo è appena sopra i piedi. Per meno di mezzo secondo non si spara e non si mira; una pressione dello sparo fatta nel frattempo parte appena finito. Una pressione vale una manovra: per la successiva si rilascia e si ripreme. Lontano dagli ostacoli, o senza spingere, il salto resta quello di sempre.
 
 La corsa sui muri parte da sola: salta accanto a una parete tenendo premuto avanti. Le pareti pensate per correrci sono verde acqua.
 
@@ -42,7 +44,7 @@ L'apertura del mirino è la dispersione reale dei colpi. I segni di colpo cambia
 1. Chi ospita sceglie **Ospita**, comunica uno degli indirizzi mostrati, sceglie i bot e preme **Avvia partita**. Se Windows chiede il permesso per la rete, va accettato.
 2. Gli altri scelgono **Entra**, scrivono l'indirizzo e confermano.
 
-Da case diverse può servire aprire la porta **UDP 24567** sul router di chi ospita e dare agli altri l'indirizzo pubblico; con alcuni operatori non basta. Se chi ospita esce, la partita finisce. Tutti devono avere la stessa versione: con la scivolata più breve e il passaggio basso accorciato quelle precedenti non si collegano più.
+Da case diverse può servire aprire la porta **UDP 24567** sul router di chi ospita e dare agli altri l'indirizzo pubblico; con alcuni operatori non basta. Se chi ospita esce, la partita finisce. Tutti devono avere la stessa versione, scritta in fondo al menu principale: dalla 6, con le manovre sugli ostacoli, quelle precedenti non si collegano più.
 
 Limiti noti:
 - Si usano solo indirizzi IPv4.
@@ -52,16 +54,18 @@ Limiti noti:
 ## Prove
 ```
 ./build_windows.sh        # prima: una prova controlla il pacchetto
-./run_tests.sh            # tutte: circa 8 minuti
-./run_tests.sh rapida     # senza le due prove di rete lunghe: circa 1 minuto
+./run_tests.sh            # tutte: circa 9 minuti
+./run_tests.sh rapida     # senza le due prove di rete lunghe: circa 3 minuti
 ./run_tests.sh movimento  # una o più suite; "movimento:r5" filtra per nome
 ```
-Codice di uscita: 0 se tutto passa, 1 se qualcosa fallisce, 3 se qualche prova non si è potuta eseguire (compare come `SALTATA` e l'esito è `INCOMPLETO`). Suite: `movimento`, `scivolata` (dal tasto alla rete), `arena`, `comandi`, `mira` (aiuto alla mira), `hud`, `interfaccia`, `rete` (tempo simulato), `processi` (processi separati), `prestazioni`, `qualita` (R15, 5 minuti reali), `resistenza` (200 ms e 5%, 1 minuto). La prova del pacchetto estrae i dati dall'eseguibile e li fa girare con il motore Linux di distribuzione (`linux_release.x86_64`, nei modelli di esportazione di Godot); se manca, o se l'eseguibile è assente o più vecchio dei sorgenti, risulta non eseguita. Servono Linux, `xvfb-run` (il contatore FPS si prova in una finestra vera) e Godot 4.8, indicato con la variabile `GODOT` se non è nel PATH.
+Codice di uscita: 0 se tutto passa, 1 se qualcosa fallisce, 3 se qualche prova non si è potuta eseguire (compare come `SALTATA` e l'esito è `INCOMPLETO`). Suite: `movimento`, `scivolata` (dal tasto alla rete), `arena`, `manovre` (scavalcare e arrampicarsi), `manovre_rete` (le stesse in rete, nel disegno e nei suoni), `comandi`, `mira` (aiuto alla mira), `hud`, `interfaccia`, `rete` (tempo simulato), `processi` (processi separati), `prestazioni`, `qualita` (R15, 5 minuti reali), `resistenza` (200 ms e 5%, 1 minuto). La prova del pacchetto estrae i dati dall'eseguibile e li fa girare con il motore Linux di distribuzione (`linux_release.x86_64`, nei modelli di esportazione di Godot); se manca, o se l'eseguibile è assente o più vecchio dei sorgenti, risulta non eseguita. Servono Linux, `xvfb-run` (il contatore FPS si prova in una finestra vera) e Godot 4.8, indicato con la variabile `GODOT` se non è nel PATH.
 
 Schermate per il controllo visivo:
 ```
 xvfb-run -a -s "-screen 0 1920x1080x24" godot --path . --rendering-driver opengl3 -s tests/shots.gd -- /tmp/shots      # aggiungere "hud" per il solo HUD
 ```
+
+Il numero di versione sta solo in `project.godot` (`config/version`): il menu lo legge da lì.
 
 ## Regolare le sensazioni di gioco
 Tutti i valori (velocità, salto, jetpack, muri, rete, sensibilità) stanno in `config/game_config.gd`. In rete valgono quelli di chi ospita. Dopo una modifica vanno rilanciate le prove: alcune verificano proprio quei numeri.
