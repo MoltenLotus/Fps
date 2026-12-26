@@ -18,7 +18,7 @@ Decisioni già prese: Godot 4.8 e GDScript; prima PC Windows, poi console; rete 
 **R2. Corsa, sprint, abbassarsi**
 - Corsa 5,0 m/s; sprint 7,5 m/s; abbassato 2,5 m/s [REG]. In diagonale non si va più veloci.
 - Da fermo a 5,0 m/s, e viceversa, in massimo 0,15 s [REG].
-- Lo sprint vale solo in avanti (entro 45°) e finisce fermandosi, abbassandosi o indietreggiando.
+- Lo sprint vale solo in avanti (entro 45°) e finisce fermandosi o indietreggiando. Abbassarsi o scivolare lo sospende: se il comando di scatto è ancora attivo e si avanza, riprende da solo appena ci si rialza.
 - Velocità orizzontale massima assoluta 12 m/s; velocità di caduta massima 40 m/s [REG].
 
 **R3. Salto**
@@ -28,9 +28,19 @@ Decisioni già prese: Godot 4.8 e GDScript; prima PC Windows, poi console; rete 
 - In aria si può correggere la direzione (accelerazione 15 m/s² [REG]), ma il controllo in aria non porta oltre il maggiore tra 7,5 m/s e la velocità di stacco.
 
 **R4. Scivolata**
-- Parte premendo "abbassati" a terra, in sprint, ad almeno 6,5 m/s [REG].
-- Parte a 10 m/s e scende a 5 m/s in 0,8 s: circa **6 m** percorsi. Nuova scivolata dopo 0,5 s [REG].
-- Saltando durante la scivolata si conserva la velocità orizzontale.
+- **Da terra**: parte premendo "abbassati" in sprint, ad almeno 6,5 m/s [REG]. Senza sprint, o sotto quella velocità, "abbassati" resta accovacciamento.
+- **Un tocco basta**: la scivolata si completa anche rilasciando subito. Parte a 10 m/s e scende a 5 m/s in 0,8 s: circa **6 m** percorsi [REG]. La interrompono solo il salto, un ostacolo o la fine del suolo.
+- **Dopo un salto**: premendo "abbassati" in aria la scivolata parte al primo passo a terra se:
+  - ci si è staccati da terra (salto o bordo) in sprint o in scivolata, o si è corso su un muro durante il volo; jetpack e salto dal muro non lo annullano;
+  - all'atterraggio la velocità orizzontale è almeno 6,5 m/s;
+  - il tasto è ancora tenuto, oppure è stato premuto al massimo **0,75 s** prima di atterrare [REG]: vale un tocco in qualsiasi momento di un salto normale (0,69 s). Un tocco più anticipato, possibile solo in voli lunghi, non ha effetto.
+- **Subito dopo l'atterraggio**: alle stesse condizioni vale anche una pressione entro **0,1 s** dal contatto, usando la velocità di atterraggio [REG].
+- In aria "abbassati" non cambia traiettoria, velocità, altezza del corpo o carburante.
+- Ogni pressione vale una sola scivolata: per la successiva bisogna rilasciare e ripremere.
+- **Attesa**: nuova scivolata dopo 0,5 s dalla fine della precedente, comunque sia finita [REG]. Se all'atterraggio o alla pressione l'attesa è in corso, la scivolata non parte e non resta in coda: tasto tenuto = accovacciati.
+- **Alla fine**: se si avanza con lo sprint attivo si torna a correre da soli, senza ripremere L3. Se il tasto è ancora tenuto si resta abbassati fino al rilascio.
+- Saltando durante la scivolata si conserva la velocità orizzontale. Se all'atterraggio sono prenotati salto e scivolata, vince il salto.
+- **Nessun vantaggio nuovo**: ogni scivolata parte a 10 m/s, qualunque sia la velocità di arrivo. Restano validi il massimo di 12 m/s, i 27 m senza muro e il vuoto da 28 m non superabile senza muro (R8), anche concatenando salti e scivolate.
 - Si passa sotto un ostacolo con luce di 1,2 m. Se manca spazio per alzarsi si resta abbassati, senza compenetrazioni.
 
 **R5. Jetpack con carburante**
@@ -55,6 +65,15 @@ Decisioni già prese: Godot 4.8 e GDScript; prima PC Windows, poi console; rete 
 - Per accendere il jetpack dopo il salto dal muro bisogna rilasciare e ripremere.
 - Valido anche entro 0,1 s dalla fine del muro [REG].
 - Tra due pareti distanti 4 m si passa dall'una all'altra perdendo al massimo 0,4 m di quota.
+
+**R7b. Oscillazione della visuale in sprint**: appena percepibile, serve solo a distinguere la corsa veloce dal passo normale.
+- Attiva solo in sprint, a terra e ad almeno 5,5 m/s effettivi [REG]. Nulla da fermi, a velocità normale, abbassati, in scivolata, in aria, sul muro o in pausa.
+- Ampiezza massima dal centro: **1,2 cm** in verticale, **0,6 cm** in laterale, **0,2°** di inclinazione laterale [REG]. Nessuna rotazione orizzontale o verticale, nessuna variazione del campo visivo.
+- Ritmo regolare: 2,5 oscillazioni verticali al secondo; laterale e inclinazione a metà ritmo [REG]. Nessuna componente casuale o scossa.
+- Compare in 0,25 s e svanisce in 0,20 s [REG], senza salti. Dopo la dissolvenza lo scarto è esattamente zero.
+- Solo visiva e locale: direzione di mira, comandi, simulazione, posizione inviata e ciò che vedono gli altri sono identici con l'opzione accesa o spenta.
+- Dipende dal tempo, non dai fotogrammi: stessa ampiezza e stesso ritmo a 30, 60 e 144 fotogrammi al secondo (±5%).
+- Impostazioni: voce "Oscillazione in corsa" acceso/spento, accesa di default, usabile con tastiera, mouse o solo pad. Effetto immediato, scelta conservata dopo il riavvio. File vecchio senza questa voce: accesa, con gli altri valori conservati.
 
 ## 3. Arena di prova
 **R8. Arena originale, a forme semplici** (60 × 40 m) [REG]
@@ -82,17 +101,19 @@ Decisioni già prese: Godot 4.8 e GDScript; prima PC Windows, poi console; rete 
 |---|---|---|
 | Muoversi | W A S D | levetta sinistra |
 | Guardare | mouse | levetta destra |
-| Sprint | Shift sinistro (tenere) | pressione levetta sinistra, L3 (attiva) |
+| Sprint | Shift sinistro (tenere) | pressione levetta sinistra, L3 (attiva; ripremendo si spegne) |
 | Salto, jetpack (in aria, tenere), salto dal muro | Spazio | A / Croce |
-| Abbassarsi, scivolare | Ctrl sinistro (tenere) | B / Cerchio (tenere) |
+| Abbassarsi (senza sprint) | Ctrl sinistro (tenere) | B / Cerchio (tenere) |
+| Scivolare (in sprint, o in aria dopo uno sprint) | Ctrl sinistro (basta un tocco) | B / Cerchio (basta un tocco) |
 | Menu di pausa | Esc | Menu / Options |
 | Menu: scegli, conferma, indietro | mouse o frecce, Invio, Esc | croce direzionale, A / Croce, B / Cerchio |
 
 - Zona morta delle levette 0,15 [REG]: a levetta ferma non c'è deriva. La velocità segue l'inclinazione della levetta.
+- Lo sprint del pad resta attivo durante salto, scivolata e accovacciamento; si spegne fermandosi, indietreggiando o ripremendo L3. In scivolata L3 può solo accenderlo, mai spegnerlo.
 - Scollegando il pad i suoi comandi si azzerano entro 0,1 s e tastiera e mouse continuano a funzionare.
 
 **R10. Menu minimo**, in italiano: Gioca da solo, Ospita, Entra (campo IP e pulsante), Impostazioni, Esci.
-- Impostazioni: sensibilità mouse e sensibilità pad separate, da 0,1 a 10; restano salvate dopo il riavvio. File mancante o rovinato: valori predefiniti, nessun blocco.
+- Impostazioni: sensibilità mouse e sensibilità pad separate, da 0,1 a 10; "Mostra FPS" (R11b) e "Oscillazione in corsa" (R7b); restano salvate dopo il riavvio. File mancante o rovinato: valori predefiniti, nessun blocco.
 - Tutto raggiungibile con il solo pad, tranne la digitazione dell'IP, che può richiedere la tastiera.
 - IP non valido: messaggio immediato. Host irraggiungibile: messaggio entro 5 s [REG] e ritorno al menu.
 - Dalla pausa: Riprendi, Impostazioni, Torna al menu. In rete la partita non si ferma, ma il giocatore in pausa non riceve comandi.
@@ -103,7 +124,7 @@ Decisioni già prese: Godot 4.8 e GDScript; prima PC Windows, poi console; rete 
 - In alto a destra, numero intero seguito da "FPS"; non copre né tocca altri elementi dell'HUD o dei menu. Leggibile a 1280×720 e 1920×1080, su sfondo chiaro e scuro.
 - Si aggiorna ogni 0,5 s (±0,1 s). Mostra i fotogrammi realmente disegnati, non i passi di simulazione: a ritmo stabile, scarto massimo ±2 FPS o ±5% (vale il maggiore) rispetto a un conteggio indipendente sullo stesso intervallo.
 - Impostazioni: voce "Mostra FPS" acceso/spento, usabile con tastiera, mouse o solo pad; effetto immediato, scelta conservata dopo il riavvio. File delle impostazioni vecchio, senza questa voce: acceso, con gli altri valori conservati.
-- Solo visualizzazione locale: nessun effetto su simulazione e rete. Protocollo e versione di rete invariati: si gioca anche con chi ha la versione già consegnata.
+- Solo visualizzazione locale: nessun effetto su simulazione e rete; da sola non richiede una nuova versione di rete.
 - Il valore può essere limitato dalla frequenza del monitor (sincronizzazione verticale): per esempio circa 60 FPS su un monitor a 60 Hz. Questa parte non cambia quel limite.
 
 ## 5. Requisiti di rete
@@ -113,7 +134,7 @@ Decisioni già prese: Godot 4.8 e GDScript; prima PC Windows, poi console; rete 
 - Un giocatore ospita e gioca; nessun server a pagamento. Da 2 a **8 giocatori**, host compreso [REG]. Porta UDP 24567 [REG].
 - In rete locale si entra in partita entro 3 s dalla conferma. Si può entrare a partita iniziata.
 - Il menu "Ospita" mostra gli indirizzi locali e la porta. Se la porta è occupata lo dice e torna al menu.
-- Versioni diverse del gioco non si collegano e ricevono un messaggio chiaro.
+- Versioni diverse del gioco non si collegano e ricevono un messaggio chiaro. Ogni modifica alle regole di movimento aumenta la versione di rete: con la nuova scivolata (R4) le versioni già consegnate non entrano più, né come client né come host, e tutti devono aggiornare.
 - Limite noto: da case diverse può servire aprire la porta sul router; con alcuni operatori non basta. Va detto nel menu.
 
 **R14. Server autorevole**
@@ -147,6 +168,14 @@ Decisioni già prese: Godot 4.8 e GDScript; prima PC Windows, poi console; rete 
 | Muri in sequenza | la quarta corsa senza toccare terra non parte |
 | Velocità alta contro spigoli o pareti sottili (0,2 m) | nessun attraversamento a 12 m/s in orizzontale e 40 m/s in caduta |
 | PC lento (20 fotogrammi al secondo) | stesse altezze e distanze entro le tolleranze |
+| Cerchio premuto in aria dopo un salto da fermo o a velocità normale | nessuna scivolata; se tenuto, accovacciati all'atterraggio |
+| Salto in sprint, ma atterraggio sotto 6,5 m/s (urto, frenata) | nessuna scivolata; se tenuto, accovacciati |
+| Cerchio in aria, poi aggancio a un muro | la corsa sul muro non cambia; la pressione vale all'atterraggio se tenuta o entro 0,75 s |
+| Cerchio tenuto da prima del salto e già usato per scivolare | nessuna seconda scivolata; accovacciati all'atterraggio |
+| Scivolata che finisce sotto un passaggio basso, tasto rilasciato | abbassati finché manca spazio, poi lo sprint riprende se si avanza |
+| Scivolata contro un ostacolo o oltre un bordo | finisce subito; l'attesa di 0,5 s parte da lì |
+| Comando di scivolata con rete imperfetta (R15) | un tocco breve non va perso né vale due scivolate; client e server concordano entro i limiti di R15 |
+| Sprint contro un muro, senza avanzare | nessuna oscillazione della visuale |
 | Finestra che perde il fuoco | comandi azzerati, nessun tasto resta premuto |
 | Client che esce o crolla | uscita volontaria: sparisce entro 1 s; caduta: entro 5 s; gli altri continuano |
 | Comandi assenti per 250 ms | il server li considera rilasciati fino al ritorno |
@@ -164,13 +193,15 @@ Armi, danni, vita, bot, punteggi, modalità, squadre; modelli e animazioni defin
 Da sapere per dopo: le console richiedono l'approvazione di Sony e Microsoft. Gli strumenti gratuiti di Godot per PS5 e Xbox Series sono annunciati per il 2027 (vedi proposta tecnica).
 
 ## 8. Chi verifica cosa
-**In automatico**: numeri di movimento (R1-R7), percorsi dell'arena (R8), logica di comandi, menu e HUD con input simulati (R9-R11), rete, errori e comandi falsi (R12-R15), tempi della simulazione e dimensione del pacchetto (R16), ripetibilità (R17), casi limite.
+**In automatico**: numeri di movimento e oscillazione della visuale (R1-R7b), percorsi dell'arena (R8), logica di comandi, menu e HUD con input simulati (R9-R11), rete, errori e comandi falsi (R12-R15), tempi della simulazione e dimensione del pacchetto (R16), ripetibilità (R17), casi limite.
 
 **Su un PC Windows reale**: fluidità e memoria, pad fisico, avviso del firewall di Windows, partita tra due PC in casa e tra due case.
 
 **Solo il committente può giudicare**
 - Se il movimento è divertente e ricorda il genere che ama: velocità, peso, durata del jetpack.
 - Se la corsa sui muri si aggancia quando se lo aspetta e l'inclinazione della visuale non dà fastidio.
+- Se la scivolata, anche dopo un salto, parte quando se lo aspetta.
+- Se l'oscillazione in sprint si percepisce appena, senza dare fastidio.
 - Se la mira con mouse e pad è naturale e l'HUD si legge bene.
 - Se gli altri giocatori sembrano fluidi. La sagoma provvisoria non va giudicata per la bellezza.
 
