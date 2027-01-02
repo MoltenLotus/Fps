@@ -398,6 +398,7 @@ func test_la_levetta_vince() -> void:
 				check(pi._assist.slow == 1.0 and time <= 0.2, "arma %d, mira %s, %d fps: fuori in %.3f s" % [weapon, ads, fps, time])
 				r.axis(JOY_AXIS_RIGHT_X, 0.0)
 	# Bersaglio che va dall'altra parte: a fondo corsa l'inseguimento non trattiene la levetta.
+	_right_only()
 	_ads(0, 0.0)
 	for case: Array in [[1.0, true], [HALF, false]]:
 		enemy.pos = Vector3(0, 0, -15)
@@ -407,7 +408,7 @@ func test_la_levetta_vince() -> void:
 		r.axis(JOY_AXIS_RIGHT_X, case[0])
 		enemy.pos.x -= 8.0 * DT
 		pi._process(DT)
-		r.axis(JOY_AXIS_RIGHT_X, 0.0)
+		r.axis(JOY_AXIS_RIGHT_X, TOUCH)
 		var x: float = (case[0] - 0.15) / 0.85
 		var alone := deg_to_rad(180.0 * x * x) * DT * pi._assist.slow
 		check((from - pi.yaw > alone - 1e-6) == case[1], "corsa %.2f: l'inseguimento %s" % [x, "non si oppone" if case[1] else "si sente"])
@@ -762,6 +763,7 @@ func _accuracy(level: AimAssist.Level, weapon: int, distance: float, ads: bool, 
 	pi._on_pad = true
 	enemy.pos = Vector3(_strafe(0.0), 0, -distance)
 	_aim(0.0)
+	var last := s.pos
 	var player := PadPlayer.new(1234)
 	var hits := 0
 	var fired := 0
@@ -773,6 +775,8 @@ func _accuracy(level: AimAssist.Level, weapon: int, distance: float, ads: bool, 
 		at += 1
 		if at % frame == 0:
 			enemy.pos.x = _strafe(at / 720.0)
+			# Gli occhi si muovono a ogni fotogramma, tra un passo e l'altro, come nel gioco.
+			c.visual_offset = (last - s.pos) * (1.0 - ((at - 1) % 12 + 1) / 12.0)
 			pi._process(1.0 / fps)
 		if at % 12 != 0:
 			continue
@@ -791,10 +795,11 @@ func _accuracy(level: AimAssist.Level, weapon: int, distance: float, ads: bool, 
 		# Raffiche di mezzo secondo, fuori tempo rispetto al bersaglio; le armi a colpo singolo sparano appena pronte.
 		if tick > 30:
 			r.axis(JOY_AXIS_TRIGGER_RIGHT, float(tick % 47 < 30 if w.automatic else tick % 4 < 2))
-		c.previous_pos = s.pos
+		last = s.pos
 		s.used = 0 # Senza ricariche: conta la mira.
 		c.sim.step(s, pi.sample())
 		s.pos.z = 0.0 # Girandosi si avanza un poco: la distanza della prova non deve cambiare.
+		c.previous_pos = s.pos
 		var shot := c.sim.shot
 		if shot == null:
 			continue
@@ -804,6 +809,7 @@ func _accuracy(level: AimAssist.Level, weapon: int, distance: float, ads: bool, 
 				hits += 1
 	for a: JoyAxis in [JOY_AXIS_LEFT_X, JOY_AXIS_RIGHT_X, JOY_AXIS_RIGHT_Y, JOY_AXIS_TRIGGER_LEFT, JOY_AXIS_TRIGGER_RIGHT]:
 		r.axis(a, 0.0)
+	c.visual_offset = Vector3.ZERO
 	return 100.0 * hits / (fired * w.pellets)
 
 
@@ -1039,6 +1045,107 @@ func test_inversione() -> void:
 			check(jump < 500.0, "%d fps, %.3f s al centro: nessun salto (%.0f°/s²)" % [fps, centre, jump])
 			check(slowest > 11.0, "%d fps, %.3f s al centro: resta attivo (%.1f°/s)" % [fps, centre, slowest])
 			check(speeds.all(func(v: float) -> bool: return v == 0.0), "%d fps: a levette ferme non ruota" % fps)
+	await r.close()
+
+
+## Nemico vicino che corre a sinistra mentre ci si sposta: con la destra spinta poco verso destra la
+## visuale non va a sinistra, e gira almeno quanto la levetta rallentata. Dalla sua parte aiuta come prima.
+func test_destra_lieve_contro_nemico_in_corsa() -> void:
+	await _begin()
+	var c := r.app.session.client
+	for level: AimAssist.Level in [LIGHT, NORMAL]:
+		r.app.settings.aim_assist = level
+		for ads: bool in [false, true]:
+			for fps: int in [30, 60, 144]:
+				for stick: float in [0.3, 0.4, 0.5]:
+					var turned := {}
+					for side: float in [1.0, -1.0]: # Contro il nemico, con il nemico.
+						enemy.pos = Vector3(0, 0, -5)
+						c.state.pos = Vector3.ZERO
+						c.previous_pos = Vector3.ZERO
+						_ads(0, float(ads))
+						r.axis(JOY_AXIS_RIGHT_X, 0.0)
+						pi._assist.reset()
+						_aim(0.0)
+						_follow(0.0)
+						var from := pi.yaw
+						var back := 0.0
+						r.axis(JOY_AXIS_RIGHT_X, stick * side)
+						for i in fps / 2:
+							r.axis(JOY_AXIS_LEFT_X, 1.0 if i * 5 / fps % 2 else -1.0)
+							c.state.pos.x += (5.0 if i * 5 / fps % 2 else -5.0) / fps
+							c.previous_pos = c.state.pos
+							enemy.pos.x -= 5.0 / fps
+							pi._process(1.0 / fps)
+							back = maxf(back, rad_to_deg(pi.yaw - from) * side)
+						turned[side] = rad_to_deg(from - pi.yaw) * side
+						if side > 0.0:
+							check(back <= 0.5, "livello %d, L2 %s, %d fps, levetta %.1f: va al contrario di %.1f°" % [level, ads, fps, stick, back])
+					check(turned[-1.0] > turned[1.0] + 5.0, "livello %d, L2 %s, levetta %.1f: nel verso del nemico aiuta" % [level, ads, stick])
+	r.axis(JOY_AXIS_RIGHT_X, 0.0)
+	await r.close()
+
+
+## Camminando solo avanti accanto a un nemico il percorso si piega poco: il proprio moto non si segue.
+func test_solo_avanti() -> void:
+	await _begin()
+	var s := r.state()
+	r.axis(JOY_AXIS_LEFT_X, 0.0)
+	r.axis(JOY_AXIS_LEFT_Y, -1.0)
+	for speed: float in [5.0, 7.5]:
+		for side: float in [-1.0, 1.0]:
+			s.pos = Vector3.ZERO
+			enemy.pos = Vector3(side, 0, -12)
+			pi._assist.reset()
+			pi.yaw = 0.0
+			pi.pitch = 0.0
+			while s.pos.z > -11.9:
+				r.app.session.client.previous_pos = s.pos
+				pi._process(DT)
+				s.pos += Vector3(-sin(pi.yaw), 0, -cos(pi.yaw)) * speed * DT
+			r.app.session.client.previous_pos = s.pos
+			note("%.1f m/s, nemico a %.0f m di lato: girata %.1f°, deviato di %.2f m" % [speed, side, rad_to_deg(pi.yaw), s.pos.x])
+			check(rad_to_deg(absf(pi.yaw)) <= 7.5 and absf(s.pos.x) <= 1.1, "il percorso si piega poco")
+	# Il moto del nemico invece si segue come sempre.
+	s.pos = Vector3.ZERO
+	r.app.session.client.previous_pos = s.pos
+	enemy.pos = Vector3(0, 0, -15)
+	pi._assist.reset()
+	_aim(0.0)
+	near(_follow(5.0, 5), 0.85, 0.01, "nemico che si sposta")
+	r.axis(JOY_AXIS_LEFT_Y, 0.0)
+	await r.close()
+
+
+## Lo stesso nemico torna in vista, da dietro un riparo o dopo la morte: l'aiuto rientra in 0,10 s.
+func test_rientro_graduale() -> void:
+	await _begin(15.0, [ArenaData.box("riparo", Vector3(-5, 0, -10), Vector3(-1, 5, -9))])
+	for how: String in ["riparo", "morte"]:
+		for fps: int in [30, 60, 144]:
+			enemy.pos = Vector3(0, 0, -15)
+			pi._assist.reset()
+			_aim(1.0)
+			_follow(0.0)
+			if how == "riparo":
+				enemy.pos.x = -3.0
+				_aim(0.0)
+			else:
+				enemy.dead = true
+			for i in 12:
+				pi._process(DT)
+			check(pi._assist.target == 0, "%s: perso" % how)
+			enemy.dead = false
+			enemy.pos = Vector3(0, 0, -15)
+			pi._process(0.0001) # Il salto di posizione non conta.
+			_aim(0.0)
+			var speeds := []
+			for i in ceili(fps * 0.2):
+				enemy.pos.x += 5.0 / fps
+				var was := pi.yaw
+				pi._process(1.0 / fps)
+				speeds.append(rad_to_deg(was - pi.yaw) * fps)
+			check(speeds[0] < 16.3 * minf(10.0 / fps, 1.0), "%s, %d fps: primo fotogramma a %.1f°/s" % [how, fps, speeds[0]])
+			check(speeds[-1] > 15.0, "%s, %d fps: poi pieno (%.1f°/s)" % [how, fps, speeds[-1]])
 	await r.close()
 
 

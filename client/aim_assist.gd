@@ -28,7 +28,8 @@ class Body:
 	var head := Vector3.ZERO
 	var chest := Vector3.ZERO
 	var dir := Vector2.ZERO ## Direzione del busto: imbardata, beccheggio.
-	var moved := Vector2.ZERO ## Suo spostamento angolare dal fotogramma prima.
+	var moved := Vector2.ZERO ## Suo spostamento angolare dal fotogramma prima...
+	var moved_by_me := Vector2.ZERO ## ...e la parte dovuta al proprio moto.
 	var half := 0.0 ## Semilarghezza apparente.
 	var edge_hip := 0.0 ## Bordo della zona senza mira.
 	var edge := 0.0 ## Bordo adesso.
@@ -44,13 +45,13 @@ var target := 0 ## Nemico agganciato, 0 = nessuno.
 
 var _client: GameClient
 var _eye := Vector3.ZERO
-var _tracks := {} ## id -> [ricomparse e pose, direzione] al fotogramma prima.
+var _tracks := {} ## id -> [ricomparse e pose, direzione, busto] al fotogramma prima.
 var _right_time := 0.0 ## Da quanto la levetta destra è in uso: l'effetto entra piano, senza scatti ai margini della zona morta.
 ## Lo stesso per la sinistra. Lasciandola cala invece di azzerarsi: cambiando verso la levetta
 ## passa per il centro e l'aggancio non si deve interrompere.
 var _left_time := 0.0
-var _side := 0.0 ## Parte della correzione data dalla direzione della levetta sinistra.
-var _known := 0 ## Ultimo nemico agganciato, anche se ora non lo è.
+var _side := 0.0 ## Quanto la levetta sinistra va di lato: 0 solo avanti o indietro, 1 solo di lato.
+var _known := 0 ## Ultimo nemico agganciato, anche se ora è fuori dalla zona. 0 se è sparito: un riparo, la morte.
 var _held := 0.0 ## Da quanto è lui.
 var _rival := 0 ## Chi potrebbe prenderne il posto, e da quanto.
 var _rival_time := 0.0
@@ -113,7 +114,7 @@ func update(client: GameClient, look: Vector2, hand: Hand, level: Level, fractio
 			part = _slowdown(level, amount, weight, hand.push)
 			if _right_time > 0.0:
 				var share := lerpf(GameConfig.ASSIST_FOLLOW_HIP[level], GameConfig.ASSIST_FOLLOW_AIM[level], amount)
-				add = _follow(b, share, GameConfig.ASSIST_FOLLOW_MAX[level], hand, 1.0 / steps, dt) * weight * _entry(_right_time)
+				add = _follow(b, b.moved * share, GameConfig.ASSIST_FOLLOW_MAX[level], hand, _yield(hand.push), 1.0 / steps, dt) * weight * _entry(_right_time)
 			if _left_time > 0.0:
 				add = add.lerp(_lock(b, aim, ahead, level, hand, 1.0 / steps, dt), _entry(_left_time))
 			add *= _entry(_held) * _level_part(b, aim)
@@ -136,8 +137,7 @@ func _note_sticks(hand: Hand, dt: float) -> void:
 	_right_time = _right_time + dt if hand.push > 0.0 else 0.0
 	_left_time = move_toward(_left_time, GameConfig.ASSIST_LOCK_HOLD if hand.left != Vector2.ZERO else 0.0, dt)
 	if hand.left != Vector2.ZERO:
-		var side := lerpf(GameConfig.ASSIST_LOCK_FORWARD, 1.0, absf(hand.left.normalized().x))
-		_side = move_toward(_side, side, dt / GameConfig.ASSIST_SWITCH_TIME)
+		_side = move_toward(_side, absf(hand.left.normalized().x), dt / GameConfig.ASSIST_SWITCH_TIME)
 
 
 ## Nemici vivi, non protetti ed entro la distanza che il mirino può raggiungere adesso.
@@ -161,12 +161,13 @@ func _gather(aim: Vector2, reach: float, level: Level, amount: float, fraction: 
 		var distance := d.length()
 		if distance > far or distance < 0.01:
 			continue
-		b.dir = Vector2(atan2(-d.x, -d.z), atan2(d.y, Vector2(d.x, d.z).length()))
+		b.dir = _look_at(d)
 		# Ricomparse e cambi di posa, suoi o propri, spostano il bersaglio ma non sono movimento.
 		var key := [v.teleports, v.low(), s.teleports, s.low()]
 		if _tracks.has(id) and _tracks[id][0] == key:
 			b.moved = _between(_tracks[id][1], b.dir)
-		tracks[id] = [key, b.dir]
+			b.moved_by_me = _between(_tracks[id][1], _look_at(_tracks[id][2] - _eye))
+		tracks[id] = [key, b.dir, b.chest]
 		b.half = atan(GameConfig.ASSIST_HALF_WIDTH / distance)
 		b.edge_hip = maxf(clampf(b.half * GameConfig.ASSIST_EDGE_HIP,
 				deg_to_rad(GameConfig.ASSIST_EDGE_HIP_MIN), deg_to_rad(GameConfig.ASSIST_EDGE_HIP_MAX)), b.half)
@@ -183,6 +184,8 @@ func _gather(aim: Vector2, reach: float, level: Level, amount: float, fraction: 
 		b.head_pitch = atan2(b.head.y - _eye.y, Vector2(d.x, d.z).length())
 		out.append(b)
 	_tracks = tracks
+	if not tracks.has(_known):
+		_known = 0
 	return out
 
 
@@ -194,6 +197,8 @@ func _choose(bodies: Array[Body], aim: Vector2, ahead: float, dt: float) -> Body
 	var ratio := 1.0
 	var current_ratio := 1.0
 	for b in bodies:
+		if b.id == _known and not _visible(b):
+			_known = 0
 		b.angle = _angle(b, aim + b.moved * ahead)
 		var now := b.angle / (b.edge_lock if _left_time > 0.0 else b.edge)
 		if now >= 1.0 or not _visible(b):
@@ -238,17 +243,17 @@ static func _slowdown(level: Level, amount: float, weight: float, push: float) -
 	return lerpf(out, maxf(out, GameConfig.ASSIST_YIELD_SLOW), _yield(push))
 
 
-## Parte `share` dello spostamento del bersaglio, al massimo `limit` gradi al secondo.
-## `part`: frazione del fotogramma, lunga `dt`.
-func _follow(b: Body, share: float, limit: float, hand: Hand, part: float, dt: float) -> Vector2:
-	var out := b.moved * part * share
+## Segue lo spostamento `turn` del bersaglio, al massimo a `limit` gradi al secondo. `cede`:
+## quanto lascia il passo alla levetta destra che va dall'altra parte. `part`: frazione del fotogramma, lunga `dt`.
+func _follow(b: Body, turn: Vector2, limit: float, hand: Hand, cede: float, part: float, dt: float) -> Vector2:
+	var out := turn * part
 	var length := _span(out, b.dir.y)
 	var most := deg_to_rad(limit) * dt
 	if length > most:
 		out *= most / length
 	var turn_most := most * GameConfig.ASSIST_TURN_MAX
 	out.x = clampf(out.x, -turn_most, turn_most)
-	return _without_opposing(out, hand, _yield(hand.push))
+	return _without_opposing(out, hand, cede)
 
 
 ## Aggancio con la levetta sinistra: inseguimento forte e correzione verso il corpo, uguali con e
@@ -256,7 +261,11 @@ func _follow(b: Body, share: float, limit: float, hand: Hand, part: float, dt: f
 func _lock(b: Body, aim: Vector2, ahead: float, level: Level, hand: Hand, part: float, dt: float) -> Vector2:
 	var hands := minf(hand.push / GameConfig.ASSIST_LOCK_SHARED, 1.0)
 	var share := lerpf(GameConfig.ASSIST_LOCK_FOLLOW[level], GameConfig.ASSIST_FOLLOW_HIP[level], hands)
-	var out := _follow(b, share, GameConfig.ASSIST_LOCK_FOLLOW_MAX[level], hand, part, dt)
+	# L'aggancio è forte: se la mano va dall'altra parte, cede già a una spinta lieve.
+	var cede := smoothstep(GameConfig.ASSIST_LOCK_CEDE_FROM, GameConfig.ASSIST_LOCK_CEDE_FULL, hand.push)
+	# Andando avanti, seguire il proprio moto piegherebbe il percorso verso il nemico.
+	var moved := b.moved - b.moved_by_me * (1.0 - _side)
+	var out := _follow(b, moved * share, GameConfig.ASSIST_LOCK_FOLLOW_MAX[level], hand, cede, part, dt)
 	# Distanza dalla fascia tra busto e testa, dov'è il bersaglio in questa parte del fotogramma.
 	# Dentro la fascia è zero e lì vicino la velocità cala: niente oscillazioni.
 	var away := _between(aim + b.moved * ahead, b.dir)
@@ -269,8 +278,8 @@ func _lock(b: Body, aim: Vector2, ahead: float, level: Level, hand: Hand, part: 
 	var most := deg_to_rad(GameConfig.ASSIST_LOCK_SPEED_MAX[level])
 	if length > most:
 		fix *= most / length
-	fix *= _side * lerpf(1.0, GameConfig.ASSIST_LOCK_SHARED_FIX, hands) * (1.0 - _yield(hand.push)) * dt
-	return (out + _without_opposing(fix, hand, hands)) * _weight(b, maxf(b.edge_lock * 0.5, b.half), b.edge_lock)
+	fix *= lerpf(GameConfig.ASSIST_LOCK_FORWARD, 1.0, _side) * lerpf(1.0, GameConfig.ASSIST_LOCK_SHARED_FIX, hands) * (1.0 - _yield(hand.push)) * dt
+	return (out + _without_opposing(fix, hand, cede)) * _weight(b, maxf(b.edge_lock * 0.5, b.half), b.edge_lock)
 
 
 ## Toglie a una rotazione la parte contraria alla levetta destra: tutta se `amount` è 1.
@@ -338,6 +347,11 @@ func _angle(b: Body, aim: Vector2) -> float:
 
 static func _direction(look: Vector2) -> Vector3:
 	return -Basis.from_euler(Vector3(look.y, look.x, 0)).z
+
+
+## Sguardo che punta lungo `d`: imbardata, beccheggio.
+static func _look_at(d: Vector3) -> Vector2:
+	return Vector2(atan2(-d.x, -d.z), atan2(d.y, Vector2(d.x, d.z).length()))
 
 
 static func _between(from: Vector2, to: Vector2) -> Vector2:
