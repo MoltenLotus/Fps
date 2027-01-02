@@ -182,6 +182,7 @@ def dettagliato():
         parti[g] = parte
     fatti = {}
     for g, pezzi in gruppi.items():
+        pezzi = [(forme.triangola(bm), mat) for bm, mat in pezzi]
         o = oggetto("alto_" + g, pezzi, tavola)
         o.data.shade_smooth()
         o.data.set_sharp_from_angle(angle=math.radians(24))

@@ -49,15 +49,36 @@ def arro(p, r, passi=3):
 
 
 def stringi(p, d):
-    """Profilo antiorario rientrato di `d`."""
+    """Profilo antiorario rientrato di `d`. I lati più corti del rientro spariscono: i loro punti
+    finiscono dove si incontrano i lati vicini, altrimenti il bordo si rivolterebbe."""
     n = len(p)
-    fuori = []
-    for i in range(n):
-        a, b, c = Vector(p[i - 1]), Vector(p[i]), Vector(p[(i + 1) % n])
-        e0, e1 = (b - a).normalized(), (c - b).normalized()
-        n0, n1 = Vector((-e0.y, e0.x)), Vector((-e1.y, e1.x))
-        fuori.append(tuple(b + (n0 + n1) / max(1 + n0.dot(n1), 0.35) * d))
-    return fuori
+    p = [Vector(v) for v in p]
+    lati = [(p[(i + 1) % n] - p[i]).normalized() for i in range(n)]
+    vivi = list(range(n))
+    while True:
+        fuori = [None] * n
+        for k, i in enumerate(vivi):
+            # Incontro tra il lato `j`, che arriva, e il lato `i`, che parte; in mezzo quelli spariti.
+            j = vivi[k - 1]
+            e0, e1 = lati[j], lati[i]
+            n0, n1 = Vector((-e0.y, e0.x)), Vector((-e1.y, e1.x))
+            if (j + 1) % n == i:
+                q = p[i] + (n0 + n1) / max(1 + n0.dot(n1), 0.35) * d
+            else:
+                a, b = p[(j + 1) % n] + n0 * d, p[i] + n1 * d
+                croce = e0.cross(e1)
+                q = a + e0 * ((b - a).cross(e1) / croce) if abs(croce) > 1e-3 else (a + b) / 2
+            m = (j + 1) % n
+            while True:
+                fuori[m] = q
+                if m == i:
+                    break
+                m = (m + 1) % n
+        persi = [i for i in vivi if (fuori[(i + 1) % n] - fuori[i]).dot(lati[i]) < -1e-7]
+        if not persi or len(vivi) - len(persi) < 3:
+            return [tuple(v) for v in fuori]
+        peggio = min(persi, key=lambda i: (fuori[(i + 1) % n] - fuori[i]).dot(lati[i]))
+        vivi.remove(peggio)
 
 
 def specchio(destra):
@@ -77,6 +98,7 @@ def strati(anelli, chiudi=True):
     if chiudi:
         bm.faces.new(righe[0][::-1])
         bm.faces.new(righe[-1])
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0005)
     return dritto(bm)
 
 
@@ -227,3 +249,9 @@ def taglia(bm, *utensili, modo="DIFFERENCE"):
     bmesh.ops.dissolve_limit(fuori, angle_limit=math.radians(0.5), verts=fuori.verts, edges=fuori.edges, delimit={"UV"})
     bmesh.ops.remove_doubles(fuori, verts=fuori.verts, dist=0.01)
     return dritto(fuori)
+
+
+def triangola(bm):
+    """In triangoli, senza le schegge che i tagli lasciano nei poligoni: nella cottura sarebbero righe nere."""
+    bmesh.ops.triangulate(bm, faces=bm.faces, quad_method="BEAUTY", ngon_method="BEAUTY")
+    return bm

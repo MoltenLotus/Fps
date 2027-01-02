@@ -414,7 +414,14 @@ func test_ripiego() -> void:
 	scene.pack(root)
 	root.free()
 	ResourceSaver.save(scene, empty)
-	for case: Array in [["modello mancante", "res://client/modelli/assente.glb", WeaponModels.RIFLE_TEXTURES], ["modello rovinato", broken, WeaponModels.RIFLE_TEXTURES],
+	# Intestazioni buone; a una texture mancano gli ultimi byte.
+	var cut := "user://fucile_tronco_%s.ctex"
+	for kind: String in ["colore", "normali", "orm"]:
+		var bytes := FileAccess.get_file_as_bytes((load(WeaponModels.RIFLE_TEXTURES % kind) as CompressedTexture2D).load_path)
+		var out := FileAccess.open(cut % kind, FileAccess.WRITE)
+		out.store_buffer(bytes.slice(0, bytes.size() - (4096 if kind == "orm" else 0)))
+		out.close()
+	for case: Array in [["texture tronca", WeaponModels.RIFLE_FILE, cut], ["modello mancante", "res://client/modelli/assente.glb", WeaponModels.RIFLE_TEXTURES], ["modello rovinato", broken, WeaponModels.RIFLE_TEXTURES],
 			["parti mancanti", empty, WeaponModels.RIFLE_TEXTURES], ["texture mancanti", WeaponModels.RIFLE_FILE, "res://client/modelli/assente_%s.png"]]:
 		WeaponModels.forget_rifle()
 		WeaponModels.rifle_file = case[1]
@@ -432,6 +439,8 @@ func test_ripiego() -> void:
 	WeaponModels.rifle_textures = WeaponModels.RIFLE_TEXTURES
 	WeaponModels.forget_rifle()
 	DirAccess.remove_absolute(broken)
+	for kind: String in ["colore", "normali", "orm"]:
+		DirAccess.remove_absolute(cut % kind)
 	DirAccess.remove_absolute(empty)
 	_rifle()
 

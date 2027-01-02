@@ -131,7 +131,7 @@ def telaio(k):
     """Parte inferiore in polimero: pozzetto, comandi, ponticello."""
     n = k.n
     p = [(-170, 23), (-171, 2), (-176, -34), (-171, -41), (-84, -41), (-79, -35), (-74.5, -4), (-70, 1.5), (20, 1.5), (34, 2), (48, 8), (70, 10), (70, 23)]
-    r = [1, 6, 5, 2.5, 2.5, 4, 4, 5, 1, 8, 8, 3, 1]
+    r = [3.4, 6, 5, 2.5, 2.5, 4, 4, 5, 1, 8, 8, 3.4, 3.4]
     corpo = prisma_x(arro(p, r, n(5, 2, 1)), 32, 2.2)
     ut = [scatola(-12.9, 12.9, -60, 21, -153.2, -88.2)] if not k.leggero else []
     if k.alto:
@@ -202,7 +202,8 @@ def impugnatura(k):
         # Guscio di gomma sul dorso e sui fianchi, con un solco tutto attorno.
         gomma = solido([s for s in sez if -101 < s[0] < -14], 0.55)
         k.metti(gomma, "gomma", "impugnatura")
-        k.metti(prisma_x(arro([(18, -111), (54, -111), (53, -114), (20, -114)], 1, 3), 24, 1), "plastica", "impugnatura")
+        # Il fondello sporge meno di quanto parte la cottura, altrimenti i raggi lo scavalcano.
+        k.metti(prisma_x(arro([(23, -109), (52, -109), (52, -112.2), (23, -112.2)], 1, 3), 22, 0.5), "plastica", "impugnatura")
     k.metti(solido(sez), "plastica" if k.alto else "gomma", "impugnatura", densita=0.8)
 
 
@@ -316,10 +317,10 @@ def calcio(k):
     # Attacco per la cinghia a sinistra.
     if not k.leggero:
         k.metti(tornio([(-13, 0), (-13, 6.2), (-19.4, 6.2), (-20.2, 5.4), (-20.2, 3.6), (-16, 3.4), (-16, 0)], n(32, 12, 0), (0, 24, 69.8), "x"), "acciaio", "attacco")
-    # Guscio: profilo scheletrato, più largo in alto dove si appoggia la guancia.
-    p = arro([(112, 63), (110, 30), (120, 21), (150, 15), (204, -36), (219, -64), (226, -70), (249, -70), (251, 67), (244, 68.5), (152, 68.5), (126, 65)],
-             [6, 5, 6, 14, 10, 6, 4, 1, 1, 4, 10, 5], n(6, 2, 1))
-    corpo = prisma_x(p, 31, 4.0)
+    # Guscio: profilo scheletrato. In alto finisce dentro la guancia, che lo avvolge.
+    p = arro([(128, 58), (126, 24), (150, 15), (204, -36), (219, -64), (226, -70), (249, -70), (251, 58)],
+             [6, 6, 14, 10, 6, 6, 6, 6], n(6, 2, 1))
+    corpo = prisma_x(p, 31, n(4.0, 4.0, 3.0))
     finestra = prisma_x(arro([(168, 16), (226, -40), (230, -38), (230, 14), (226, 18), (170, 20)], [5, 5, 3, 5, 5, 4], n(6, 2, 1)), 80, 0)
     ut = [finestra]
     if k.alto:
@@ -327,22 +328,25 @@ def calcio(k):
             ut.append(prisma_x(arro([(162, 11), (226, -52), (238, -52), (238, 18), (232, 25), (160, 25), (157, 18)], 5, 5), 1.8, 0, v * 15.5))
             ut += solco([(246.4, -70), (246.4, 70)], 1.1, v * 15.5, v, 0.9)
     k.metti(taglia(corpo, *ut), "plastica", "calcio", densita=0.65)
-    gu = arro(antiorario(specchio([(14, 29), (19.2, 35), (19.2, 56), (12, 69.5)])), [2, 4, 7, 4, 4, 7, 4, 2], n(5, 2, 1))
-    g = raccordo([(116, stringi(gu, 3.0)), (121, gu), (238, gu), (243, stringi(gu, 3.0))])
+    # Davanti la guancia scende fino a chiudere il tubo, poi si alza sopra il guscio.
+    def guancia(x, y0, y1):
+        return arro(antiorario(specchio([(x, y0), (19.2, y1), (19.2, 56), (12, 69.5)])), [2, 4, 7, 4, 4, 7, 4, 2], n(5, 2, 1))
+    collo, gu = guancia(12, 19, 28), guancia(14, 29, 35)
+    g = raccordo([(112, stringi(collo, 3.0)), (117, collo), (160, gu), (246, gu), (250, stringi(gu, 3.0))])
     if k.alto:
         t = []
         for v in (-1, 1):
             for i in range(3):
                 z = 134 + i * 12
                 t.append(prisma_x(arro([(z, 40), (z + 5, 40), (z + 12, 54), (z + 7, 54)], 1.6, 4), 3.2, 0, v * 19.2))
-            t += solco([(182, 33), (182, 46), (191, 56), (242, 56)], 1.0, v * 19.2, v, 0.7)
+            t += solco([(182, 37), (182, 41), (188, 47), (240, 47)], 1.0, v * 19.2, v, 0.7)
             k.metti(brugola(v * 19.2, 42, 212, 3.2, v), "acciaio", "guancia")
         g = taglia(g, *t)
     k.metti(g, "plastica", "guancia", densita=0.7)
     # Leva di regolazione e calciolo di gomma.
-    k.metti(prisma_x(arro([(124, 22), (128, 9), (160, 4), (163, 8), (150, 18)], 2, n(4, 1, 0)), 13, 1.2), "metallo", "leva_calcio")
-    ca = arro([(248.5, -72), (262, -69), (265.5, -30), (264, 10), (265.5, 45), (261, 67), (248.5, 70.5)], [1, 4, 30, 40, 30, 4, 1], n(6, 2, 1))
-    c = prisma_x(ca, 36, n(3.2, 3.2, 3.0))
+    k.metti(prisma_x(arro([(124, 22), (128, 9), (160, 4), (163, 8), (150, 18)], 2, n(4, 1, 0)), 13, 0.9), "metallo", "leva_calcio")
+    ca = arro([(248.5, -72), (262, -69), (265.5, -30), (264, 10), (265.5, 45), (261, 67), (248.5, 70.5)], [5, 5, 30, 40, 30, 5, 5], n(6, 2, 1))
+    c = prisma_x(ca, 36, n(2.6, 2.6, 2.4))
     if k.alto:
         c = taglia(c, *[scatola(-12.5, 12.5, y, y + 2.2, 262.2, 275) for y in range(-60, 62, 6)])
     k.metti(c, "gomma", "calciolo", densita=0.55)

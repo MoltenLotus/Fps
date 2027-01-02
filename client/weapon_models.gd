@@ -126,6 +126,15 @@ static func _rifle_texture(kind: String) -> Texture2D:
 	return load(path) as Texture2D if ResourceLoader.exists(path) else null
 
 
+## Un file troncato si carica lo stesso, con i pixel sbagliati: si confronta la sua lunghezza con
+## quella dei pixel compressi, mipmap comprese (un terzo in più).
+static func _whole_texture(t: Texture2D, bytes_per_pixel: float) -> bool:
+	if t is not CompressedTexture2D:
+		return false
+	var f := FileAccess.open((t as CompressedTexture2D).load_path, FileAccess.READ)
+	return f != null and f.get_length() >= t.get_width() * t.get_height() * bytes_per_pixel * 4.0 / 3.0
+
+
 ## Le tre texture si leggono una volta per pixel: occlusione, ruvidità e metallo stanno in
 ## un'immagine sola. Il filtro anisotropo costerebbe più di tutto il resto dell'arma.
 static func _rifle_material() -> ORMMaterial3D:
@@ -184,7 +193,7 @@ static func _read_rifle() -> String:
 	m.magazine_at = points.caricatore
 	m.butt = points.calcio
 	for kind: String in ["colore", "normali", "orm"]:
-		if _rifle_texture(kind) == null:
+		if not _whole_texture(_rifle_texture(kind), 1.0 if kind == "normali" else 0.5):
 			return "texture \"%s\" mancante o rovinata" % kind
 	_rifle = m
 	return ""
