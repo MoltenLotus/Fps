@@ -11,7 +11,7 @@ GODOT="${GODOT:-$([ -x "$HOME/tools/godot" ] && echo "$HOME/tools/godot" || { [ 
 [ -n "$GODOT" ] || { echo "Godot non trovato: imposta la variabile GODOT."; exit 1; }
 
 # Le suite che misurano tempi reali girano dopo quelle di solo calcolo, per non contendersi il processore.
-RAPIDE=(movimento scivolata armi partita bot arena comandi manovre manovre_rete rete mira hud grafica suoni:-calcolo_veloce)
+RAPIDE=(movimento scivolata armi partita bot arena comandi manovre manovre_rete rete mira hud grafica fucile suoni:-calcolo_veloce)
 # Quelle in finestra misurano i fotogrammi al secondo: girano da sole, senza altre suite accanto.
 FINESTRA=(interfaccia:finestra)
 A_TEMPO=(interfaccia:-finestra processi prestazioni suoni:calcolo_veloce)

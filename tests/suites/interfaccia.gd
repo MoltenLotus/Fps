@@ -77,7 +77,7 @@ func test_menu_tastiera() -> void:
 	await r.tap_key(KEY_ENTER)
 	check(m.screen == "main", "dal campo IP a Indietro")
 	await _choose(r, "Impostazioni")
-	await _walk(r, "settings", ["HSlider", "HSlider", "Controller", "Mostra FPS: acceso", "Oscillazione in corsa: accesa", "Indietro"])
+	await _walk(r, "settings", ["HSlider", "HSlider", "Controller", "Mostra FPS: acceso", "Limite FPS: schermo", "Fucile d'assalto: nuovo", "Oscillazione in corsa: accesa", "Indietro"])
 	var before := r.app.settings.mouse_sens
 	await r.tap_key(KEY_RIGHT)
 	near(r.app.settings.mouse_sens, before + 0.1, 0.001, "sensibilità del mouse con la freccia destra")
@@ -110,7 +110,7 @@ func test_menu_tastiera() -> void:
 	await r.tap_key(KEY_ESCAPE)
 	await _walk(r, "pause", ["Riprendi", "Impostazioni", "Torna al menu"])
 	await _choose(r, "Impostazioni")
-	await _walk(r, "settings", ["HSlider", "HSlider", "Controller", "Mostra FPS: acceso", "Oscillazione in corsa: accesa", "Indietro"])
+	await _walk(r, "settings", ["HSlider", "HSlider", "Controller", "Mostra FPS: acceso", "Limite FPS: schermo", "Fucile d'assalto: nuovo", "Oscillazione in corsa: accesa", "Indietro"])
 	await _choose(r, "Indietro")
 	await _choose(r, "Riprendi")
 	check(not r.app.paused and m.screen == "", "Riprendi")
@@ -432,6 +432,49 @@ func test_fps_interruttore() -> void:
 
 func test_oscillazione_interruttore() -> void:
 	await _check_switch("Oscillazione in corsa: ", "accesa", "spenta", "sprint_bob")
+
+
+## Con "nuovo" e "vecchio" al posto di acceso e spento.
+func test_fucile_interruttore() -> void:
+	await _check_switch("Fucile d'assalto: ", "nuovo", "vecchio", "new_rifle")
+
+
+func test_limite_fps_interruttore() -> void:
+	await _check_switch("Limite FPS: ", "schermo", "nessuno", "fps_limited")
+
+
+## R51: file della versione 0.7, voci rovinate, valori salvati; gli altri valori restano.
+func test_fucile_e_limite_salvati() -> void:
+	DirAccess.remove_absolute(PATH)
+	check(_load_settings().new_rifle and _load_settings().fps_limited, "file mancante: fucile nuovo, limite dello schermo")
+	for extra: String in ["", ", \"fucile_nuovo\": null, \"limite_fps\": null", ", \"fucile_nuovo\": \"no\", \"limite_fps\": 0", ", \"fucile_nuovo\": [], \"limite_fps\": {}"]:
+		_write_settings("{\"sensibilita_mouse\": 7.3, \"volume\": 0.35, \"bot\": 6, \"mostra_fps\": false, \"oscillazione_corsa\": false%s}" % extra)
+		var u := _load_settings()
+		check(u.new_rifle and u.fps_limited, "voce assente o rovinata: predefiniti (%s)" % extra)
+		check(u.mouse_sens == 7.3 and u.volume == 0.35 and u.bots == 6 and not u.show_fps and not u.sprint_bob, "altri valori conservati (%s)" % extra)
+	for pair: Array in [[false, true], [true, false], [false, false]]:
+		var s := _load_settings()
+		s.new_rifle = pair[0]
+		s.fps_limited = pair[1]
+		s.save_file()
+		check(_load_settings().new_rifle == pair[0] and _load_settings().fps_limited == pair[1] and _load_settings().bots == 6, "salvati e riletti %s" % [pair])
+	DirAccess.remove_absolute(PATH)
+
+
+## La scelta salvata vale già all'avvio; il pannello resta nella finestra.
+func test_fucile_all_avvio() -> void:
+	for new_rifle: bool in [false, true]:
+		_write_settings("{\"fucile_nuovo\": %s}" % new_rifle)
+		var r := AppRig.new(tree)
+		await r.solo()
+		check(r.app.view.weapon.model.textured == new_rifle, "fucile %s dall'inizio" % ("nuovo" if new_rifle else "vecchio"))
+		r.app.pause()
+		r.app.menu.show_settings(r.app.menu.show_pause)
+		await idle(3)
+		var panel: Control = r.app.menu.find_children("*", "PanelContainer", true, false)[0]
+		check(Rect2(Vector2.ZERO, r.app.menu.size).encloses(panel.get_global_rect()) and panel.size.y <= 700, "impostazioni nella finestra: %s" % panel.get_global_rect())
+		await r.close()
+	DirAccess.remove_absolute(PATH)
 
 
 func _write_settings(text: String) -> void:
@@ -856,27 +899,8 @@ func _use(r: AppRig, device: String, text: String) -> void:
 		await r.tap_key(KEY_ENTER)
 
 
-## Senza finestra il motore non disegna: le prove "finestra" si rilanciano da sole in una finestra.
-## Restituisce true se si è già in una finestra e la prova va eseguita qui.
 func _in_window(filter: String) -> bool:
-	if DisplayServer.get_name() != "headless":
-		return true
-	if OS.execute("which", ["xvfb-run"]) != 0:
-		skip("manca xvfb-run")
-		return false
-	var out := []
-	var code := OS.execute("timeout", ["120", "xvfb-run", "-a", "-s", "-screen 0 1920x1080x24", OS.get_executable_path(),
-			"--no-header", "--path", ProjectSettings.globalize_path("res://"), "--rendering-driver", "opengl3", "--audio-driver", "Dummy",
-			"-s", "tests/run.gd", "--", "interfaccia", filter], out, true)
-	var text: String = out[0]
-	for line in text.split("\n"):
-		if line.begins_with("     - "):
-			note(line.trim_prefix("     - "))
-		elif line.begins_with("     ! "):
-			failures.append(line.trim_prefix("     ! "))
-	check(code == 0 and text.contains("SUITE interfaccia: 1 prove, 0 fallite") and not text.contains("SCRIPT ERROR"),
-			"prova in finestra non riuscita (codice %d): %s" % [code, text.right(1500)])
-	return false
+	return in_window("interfaccia", filter)
 
 
 ## Valore e cadenza contro i fotogrammi annunciati dal motore grafico, contati a parte.
@@ -937,6 +961,31 @@ func _count(times: Array[int], from: int, to: int) -> int:
 func _check_fps(text: String, real: float, what: String) -> void:
 	check(text == "%d FPS" % text.to_int(), "%s: numero intero seguito da FPS ('%s')" % [what, text])
 	near(text.to_int(), real, maxf(2.0, real * 0.05), "%s: valore mostrato" % what)
+
+
+## Il limite agisce subito: lo stesso gioco, con e senza, chiede al sistema la sincronia giusta. Lo
+## schermo virtuale può non averla; in quel caso si controlla solo che la partita continui.
+func test_limite_fps_finestra() -> void:
+	if not _in_window("limite_fps_finestra"):
+		return
+	DirAccess.remove_absolute(PATH)
+	var r := AppRig.new(tree)
+	await r.solo()
+	r.app.pause()
+	r.app.menu.show_settings(r.app.menu.show_pause)
+	await idle(3)
+	var supported := DisplayServer.window_get_vsync_mode() == DisplayServer.VSYNC_ENABLED
+	for state: String in ["schermo", "nessuno"]:
+		await _use(r, "pad", "Limite FPS: " + state)
+		var limited := state == "nessuno"
+		check(r.app.settings.fps_limited == limited, "limite cambiato")
+		if supported:
+			check(DisplayServer.window_get_vsync_mode() == (DisplayServer.VSYNC_ENABLED if limited else DisplayServer.VSYNC_DISABLED), "sincronia con lo schermo: %s" % limited)
+	check(Engine.max_fps == 0, "nessun altro limite")
+	if not supported:
+		note("questo schermo non ha la sincronia: effetto del limite non misurabile qui")
+	await r.close()
+	DirAccess.remove_absolute(PATH)
 
 
 ## Sui pixel: acceso e spento differiscono solo dentro il riquadro, subito, con ogni dispositivo.

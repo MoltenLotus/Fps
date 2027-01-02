@@ -31,7 +31,7 @@ static func newer_source(exe: String, dir := "res://") -> String:
 static func _sources(dir: String) -> PackedStringArray:
 	var out := PackedStringArray()
 	for f in DirAccess.get_files_at(dir):
-		if f.get_extension() in ["gd", "tscn", "tres", "svg", "png", "gdshader", "godot", "cfg"]:
+		if f.get_extension() in ["gd", "tscn", "tres", "svg", "png", "gdshader", "godot", "cfg", "glb"]:
 			out.append(dir.path_join(f))
 	for d in DirAccess.get_directories_at(dir):
 		if not d.begins_with(".") and not d in NOT_SOURCES:
@@ -156,6 +156,8 @@ static func play(tree: SceneTree, exe: String) -> String:
 		problem = "nel pacchetto non ci si muove (%.1f m/s)" % speed
 	elif _moving(others) < BOTS:
 		problem = "i bot del pacchetto non si muovono: %s" % others
+	elif log_.contains("Fucile d'assalto nuovo non utilizzabile"):
+		problem = "nel pacchetto manca il fucile d'assalto nuovo"
 	elif log_.contains("SCRIPT ERROR"):
 		problem = "errori di script nel pacchetto"
 	if c != null:

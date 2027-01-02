@@ -17,6 +17,8 @@ tastiera/pad ─ PlayerInput ─ PlayerCmd ─┬─ GameClient (predizione) ─
 | `game/` | `GameServer`, `Combat` (compensazione e colpi), `GameClient`, `Session` (solo, ospita, entra) |
 | `bots/` | `BotBrain` (decide), `BotView` (percepisce), `BotNav`, `BotFight`, `BotAim`, `BotSkill`; vivono solo sul server |
 | `client/` | applicazione, menu, HUD, input, telecamera, sagome, modelli delle armi, effetti, suoni |
+| `client/modelli/` | modelli e texture già pronti: il fucile d'assalto |
+| `art/` | script Blender che generano `client/modelli/`; Godot non li vede e non entrano nell'eseguibile |
 | `tests/` | suite, processi di prova, intermediario UDP, schermate |
 
 ## Simulazione
@@ -114,14 +116,17 @@ Solo disegno: `GameView` scrive nel client soltanto `client.shown`.
 
 - `GameView` tiene telecamera (zoom, rinculo, visuale da morti), sagome, `ViewWeapon`, `Effects` e `GameAudio`, e collega gli eventi del client.
 - `WeaponModels` costruisce i modelli con `MeshKit`, uno dopo l'altro, all'ingresso in partita. Lo stesso modello serve in prima persona e in mano alle sagome. `Model` porta i punti d'uso: volata, linea di mira, appoggio della mano.
+- **Fucile d'assalto**: `WeaponModels` lo legge da `client/modelli/fucile_assalto.glb`, che contiene corpo, caricatore, otturatore, versione leggera e punti d'uso. Se manca un pezzo o una texture avvisa nel registro e usa quello costruito dal codice. `WeaponModels.old_rifle` sceglie il vecchio; dopo averlo cambiato `GameView.refresh_models()` sostituisce le maglie, senza toccare stato e animazioni. Lo fa `App.choose_rifle()`.
+- Il materiale del fucile è un `ORMMaterial3D` senza filtro anisotropico: con quel filtro il disegno software rallentava di oltre il 50%, senza resta sotto la soglia del 15% (R50, `tests/misura_fucile.gd`).
+- `Settings.apply_fps_limit()` accende o spegne la sincronia verticale.
 - `ViewWeapon` disegna arma e braccia con profondità ridotta e campo visivo proprio, così non attraversano le pareti. In mira allinea `sight` al centro. Del cannocchiale disegna solo il bordo nero: il reticolo spetta all'HUD.
 - Durante una manovra `ViewWeapon` abbassa l'arma e porta la mano sinistra sul bordo vero (`ClimbSim.ledge()`); le sagome hanno due pose, con il bordo trovato da `GameView`. La telecamera non aggiunge nulla: rallenta soltanto il rialzarsi, perché il corpo sale già.
 - `RemoteAvatar` piega le ossa di `BodyModel` partendo dal centro di `HitZones.head()`: la testa disegnata segue sempre la zona colpita.
 - `Effects` usa posti fissi (32 segni, 48 traccianti, 12 lampi): il nuovo prende il posto del più vecchio.
 - `SoundSynth` calcola tutti i suoni all'avvio, uno dopo l'altro in un solo thread: in GDScript 4.8 la stessa funzione, se ha operandi non tipizzati, non può essere eseguita per la prima volta da più thread insieme. Uscendo dalla partita il calcolo si interrompe e riprende alla successiva. `GameAudio` ha 24 voci, 9 riservate ai propri suoni; escono dal bus "Effetti", limitato a -1 dB, verso Master. Se la simulazione è ferma da oltre 0,25 s i suoni si sospendono.
 - Il suono di una manovra parte una volta sola: se una correzione la interrompe e la riprende verso lo stesso arrivo non si ripete.
-- Schermate: `tests/shots_armi.gd` (gruppo `manovre` per le due manovre).
+- Schermate: `tests/shots_armi.gd` (gruppo `manovre` per le due manovre, `fucile` e `prima assalto` per il fucile d'assalto).
 
 ## Come estendere
 - **Mappe**: un altro elenco di pezzi come `ArenaData.pieces()`, più punti e passaggi in `ArenaRoutes`: i tratti a piedi tra punti alla stessa quota si ricavano dalla geometria, i passaggi speciali si elencano. `bot:passaggi` prova che ognuno riesca.
-- **Modelli d'arma**: una funzione in `WeaponModels.BUILDERS` con la chiave di `model`. **Suoni**: una voce in `SoundSynth`, volume e precedenza in `GameAudio`.
+- **Modelli d'arma**: una funzione in `WeaponModels.BUILDERS` con la chiave di `model`. Da file, come il fucile d'assalto: `art/disegno_assalto.py` descrive i pezzi in tre versioni ("alto" da cuocere, "gioco", "leggero"), `art/tinte.py` i materiali, `art/fucile_assalto.py` cuoce ed esporta. Le misure sono in millimetri con gli assi del gioco: canna verso -Z, Y in alto, origine in cima all'impugnatura. Le impostazioni di importazione contano: la mappa delle normali va segnata come tale e le texture compresse per la scheda video; lo controlla la suite `fucile`. **Suoni**: una voce in `SoundSynth`, volume e precedenza in `GameAudio`.

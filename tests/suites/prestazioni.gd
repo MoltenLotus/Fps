@@ -195,6 +195,9 @@ func test_pacchetto_rovinato_respinto() -> void:
 	FileAccess.open(dir + "/sim/nuovo.gd", FileAccess.WRITE).close()
 	check(Package.newer_source(Package.EXE, dir) == dir + "/sim/nuovo.gd", "sorgente più recente riconosciuto")
 	DirAccess.remove_absolute(dir + "/sim/nuovo.gd")
+	FileAccess.open(dir + "/sim/nuovo.glb", FileAccess.WRITE).close()
+	check(Package.newer_source(Package.EXE, dir) == dir + "/sim/nuovo.glb", "modello più recente riconosciuto")
+	DirAccess.remove_absolute(dir + "/sim/nuovo.glb")
 
 
 func _package_available() -> bool:

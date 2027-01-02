@@ -1,6 +1,6 @@
 # Progetto FPS
 
-Sparatutto in prima persona con jetpack e corsa sui muri: tutti contro tutti in un'arena di prova, da soli contro i bot o in rete, fino a 8 partecipanti. Nome provvisorio. Requisiti in `docs/requisiti-parte-1.md`, `docs/requisiti-parte-2.md` e `docs/requisiti-parte-3.md`, struttura del codice in `docs/architettura.md`.
+Sparatutto in prima persona con jetpack e corsa sui muri: tutti contro tutti in un'arena di prova, da soli contro i bot o in rete, fino a 8 partecipanti. Nome provvisorio. Requisiti in `docs/requisiti-parte-1.md`, `docs/requisiti-parte-2.md`, `docs/requisiti-parte-3.md` e `docs/requisiti-parte-4.md`, struttura del codice in `docs/architettura.md`.
 
 ## Avviare
 - **Windows**: apri `build/windows/ProgettoFPS.exe` (si crea con `./build_windows.sh`). Il file non è firmato, quindi Windows può mostrare un avviso al primo avvio.
@@ -23,7 +23,9 @@ Sparatutto in prima persona con jetpack e corsa sui muri: tutti contro tutti in 
 
 La versione del gioco è in basso nel menu principale; sta scritta solo in `project.godot` e va aumentata a ogni consegna.
 
-In alto a destra compaiono i fotogrammi al secondo (FPS), al massimo quelli del monitor; si spengono da **Impostazioni**, voce "Mostra FPS".
+In alto a destra compaiono i fotogrammi al secondo (FPS), al massimo quelli del monitor; si spengono da **Impostazioni**, voce "Mostra FPS". Con "Limite FPS: nessuno" il gioco disegna quanti fotogrammi riesce: serve per misurare, l'immagine può spezzarsi.
+
+Il **fucile d'assalto** ha un modello nuovo. Da **Impostazioni**, anche in pausa, si passa dal nuovo al vecchio e viceversa: cambia subito, solo sul proprio schermo. Per confrontare il costo: limite FPS "nessuno", fermi nello stesso punto, 10 secondi per fucile, a riposo e in mira.
 
 La scivolata richiede lo sprint: attivalo, poi premi Cerchio. Premendolo durante un salto partito in sprint, si scivola all'atterraggio. Alla fine lo sprint riprende da solo; con il pad dura finché si avanza: finisce lasciando la levetta o tenendola tutta di lato per più di un quarto di secondo, oppure subito andando indietro, e per ripartire si ripreme L3. L3 vale anche se premuto un attimo prima di spingere la levetta in avanti.
 
@@ -75,14 +77,28 @@ Limiti noti:
 ./run_tests.sh rapida     # senza le due prove di rete lunghe: circa 3 minuti
 ./run_tests.sh movimento  # una o più suite; "movimento:r5" filtra per nome
 ```
-Codice di uscita: 0 se tutto passa, 1 se qualcosa fallisce, 3 se qualche prova non si è potuta eseguire (compare come `SALTATA` e l'esito è `INCOMPLETO`). Suite: `movimento`, `scivolata` (dal tasto alla rete), `arena`, `manovre` (scavalcare e arrampicarsi), `manovre_rete` (le stesse in rete, nel disegno e nei suoni), `comandi`, `mira` (mira assistita, con la prova di efficacia), `hud`, `interfaccia`, `rete` (tempo simulato), `processi` (processi separati), `prestazioni`, `qualita` (R15, 5 minuti reali), `resistenza` (200 ms e 5%, 1 minuto). La prova del pacchetto estrae i dati dall'eseguibile e li fa girare con il motore Linux di distribuzione (`linux_release.x86_64`, nei modelli di esportazione di Godot); se manca, o se l'eseguibile è assente o più vecchio dei sorgenti, risulta non eseguita. Servono Linux, `xvfb-run` (il contatore FPS si prova in una finestra vera) e Godot 4.8, indicato con la variabile `GODOT` se non è nel PATH.
+Codice di uscita: 0 se tutto passa, 1 se qualcosa fallisce, 3 se qualche prova non si è potuta eseguire (compare come `SALTATA` e l'esito è `INCOMPLETO`). Suite: `movimento`, `scivolata` (dal tasto alla rete), `arena`, `manovre` (scavalcare e arrampicarsi), `manovre_rete` (le stesse in rete, nel disegno e nei suoni), `comandi`, `mira` (mira assistita, con la prova di efficacia), `hud`, `interfaccia`, `rete` (tempo simulato), `processi` (processi separati), `fucile` (il modello nuovo del fucile d'assalto), `prestazioni`, `qualita` (R15, 5 minuti reali), `resistenza` (200 ms e 5%, 1 minuto). La prova del pacchetto estrae i dati dall'eseguibile e li fa girare con il motore Linux di distribuzione (`linux_release.x86_64`, nei modelli di esportazione di Godot); se manca, o se l'eseguibile è assente o più vecchio dei sorgenti, risulta non eseguita. Servono Linux, `xvfb-run` (il contatore FPS si prova in una finestra vera) e Godot 4.8, indicato con la variabile `GODOT` se non è nel PATH.
 
 Schermate per il controllo visivo:
 ```
 xvfb-run -a -s "-screen 0 1920x1080x24" godot --path . --rendering-driver opengl3 -s tests/shots.gd -- /tmp/shots      # aggiungere "hud" per il solo HUD, "menu" per i soli menu
+xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 -s tests/shots_armi.gd -- /tmp/armi fucile prima assalto   # il fucile d'assalto; altre parole in cima al file
+```
+
+Costo del fucile nuovo rispetto al vecchio, a macchina scarica (circa un minuto e mezzo; conta solo il confronto, non i millisecondi):
+```
+xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --audio-driver Dummy -s tests/misura_fucile.gd
 ```
 
 Il numero di versione sta solo in `project.godot` (`config/version`): il menu lo legge da lì.
+
+## Rifare il modello del fucile
+Modello e texture sono già in `client/modelli/`: Blender serve solo per cambiarli. Con Python e il modulo `bpy` (Blender 5.3):
+```
+python art/fucile_assalto.py /tmp/lavoro                  # modello e texture a 2048, circa 15 minuti senza scheda grafica
+python art/fucile_assalto.py /tmp/lavoro --solo-colori    # solo i colori di art/tinte.py, pochi secondi
+```
+I dati intermedi restano nella cartella indicata, che va tenuta fuori dal progetto.
 
 ## Regolare le sensazioni di gioco
 Tutti i valori (velocità, salto, jetpack, muri, rete, sensibilità) stanno in `config/game_config.gd`. In rete valgono quelli di chi ospita. Dopo una modifica vanno rilanciate le prove: alcune verificano proprio quei numeri.

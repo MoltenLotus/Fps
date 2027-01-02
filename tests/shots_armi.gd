@@ -1,9 +1,16 @@
 extends SceneTree
 ## Schermate di armi, sagome ed effetti, per il controllo a occhio:
 ##   xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 -s tests/shots_armi.gd -- /tmp/shots_armi [gruppo...]
-## Gruppi: modelli, prima, sagome, manovre, morte, effetti, partita. Senza gruppi: tutti.
+## Gruppi: modelli, fucile (d'assalto, da vicino e in mano agli altri), prima, sagome, manovre, morte,
+## effetti, partita. Senza gruppi: tutti.
+## Altre parole, in qualunque posto: `assalto` limita "prima" al fucile d'assalto, `vecchio` usa quello
+## vecchio, `grande` disegna a 1920x1080, `ombra` mette chi guarda in ombra. Con --fixed-fps 60 prima
+## di "--" si va più in fretta: si disegnano solo i fotogrammi salvati.
+
+const OPTIONS := ["assalto", "vecchio", "grande", "ombra"]
 
 var dir := "/tmp/shots_armi"
+var options := PackedStringArray()
 
 
 func _initialize() -> void:
@@ -12,10 +19,18 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
+	for word: String in OPTIONS:
+		if word in args:
+			options.append(word)
+			args.remove_at(args.find(word))
+	if "grande" in options:
+		root.size = Vector2i(1920, 1080)
+	WeaponModels.old_rifle = "vecchio" in options
+	RenderingServer.render_loop_enabled = false
 	if args.size() > 0:
 		dir = args[0]
 	DirAccess.make_dir_recursive_absolute(dir)
-	for group: String in ["modelli", "prima", "sagome", "manovre", "morte", "effetti", "partita"]:
+	for group: String in ["modelli", "fucile", "prima", "sagome", "manovre", "morte", "effetti", "partita"]:
 		if (args.size() < 2 or group in args.slice(1)) and has_method("_" + group):
 			await call("_" + group)
 	quit()
@@ -24,7 +39,8 @@ func _run() -> void:
 func _shot(name: String, frames := 2) -> void:
 	for i in frames:
 		await process_frame
-	await RenderingServer.frame_post_draw
+	for i in 2:
+		RenderingServer.force_draw()
 	root.get_texture().get_image().save_png("%s/%s.png" % [dir, name])
 	print("schermata ", name)
 
@@ -70,6 +86,38 @@ func _modelli() -> void:
 	await _shot("modelli_destra")
 	_camera(stage, Vector3(10.4, 2.2, 3.4), Vector3(10.4, 1.5, 6), 26)
 	await _shot("modelli_sinistra")
+	stage.queue_free()
+	await process_frame
+
+
+## Il fucile d'assalto tutto attorno, da fermo, poi in mano a un altro da vicino e a 10 metri.
+func _fucile() -> void:
+	var stage := _studio()
+	var m := WeaponModels.model("assalto")
+	var gun := Node3D.new()
+	stage.add_child(gun)
+	gun.position = Vector3(10.4, 1.5, 6)
+	for part: Mesh in [m.body, m.magazine, m.action]:
+		var mi := MeshInstance3D.new()
+		mi.mesh = part
+		WeaponModels.dress(mi, WeaponModels.materials())
+		gun.add_child(mi)
+	var mid := Vector3(0, 0.0, -0.14)
+	for shot: Array in [["sinistra", Vector3(-1.5, 0.05, -0.14), mid, 32], ["destra", Vector3(1.5, 0.05, -0.14), mid, 32], ["tre_quarti", Vector3(-0.45, 0.35, 0.45), Vector3(0, 0.01, -0.10), 45],
+			["fronte", Vector3(0.5, 0.2, -0.95), Vector3(0, 0.0, -0.16), 40], ["finestra", Vector3(0.28, 0.14, 0.05), Vector3(0, 0.04, -0.06), 40], ["retro", Vector3(-0.16, 0.20, 0.34), Vector3(0, 0.05, 0.0), 45],
+			["sotto", Vector3(-0.35, -0.5, 0.25), Vector3(0, -0.02, -0.12), 42]]:
+		_camera(stage, gun.position + shot[1], gun.position + shot[2], shot[3])
+		await _shot("fucile_" + shot[0])
+	gun.queue_free()
+	var a := RemoteAvatar.new(2)
+	stage.add_child(a)
+	var v := _view(PlayerState.Mode.GROUND, 0.0, {"yaw": PI * 0.72, "pos": Vector3(11, 0, 4)})
+	for i in 40:
+		a.apply(v, 0.03)
+	_camera(stage, Vector3(10.2, 1.6, 5.9), Vector3(11.1, 1.35, 4.1), 40)
+	await _shot("fucile_altrui_vicino")
+	_camera(stage, Vector3(7.5, 1.6, 13.4), Vector3(11, 1.1, 4), 58.7)
+	await _shot("fucile_altrui_10m")
 	stage.queue_free()
 	await process_frame
 
@@ -199,6 +247,7 @@ func _start_app(bots := 0) -> App:
 	var app: App = load("res://client/main.tscn").instantiate()
 	app.settings.path = "user://impostazioni_schermate.json"
 	root.add_child(app)
+	app.choose_rifle(not "vecchio" in options)
 	app._begin(Session.solo(bots, BotBrain.Difficulty.NORMAL, 5))
 	while app.view == null:
 		await physics_frame
@@ -217,14 +266,30 @@ func _place(app: App, at: Vector3, to: Vector3) -> void:
 		await physics_frame
 
 
+## Un posto a terra dove il sole non arriva né ai piedi né agli occhi.
+func _shade(app: App) -> Vector3:
+	var sun: Vector3 = app.view.find_children("*", "DirectionalLight3D", true, false)[0].global_basis.z
+	for z in range(-14, 15):
+		for x in range(-18, 19):
+			var at := Vector3(x, 0.01, z)
+			var hidden := func(h: float) -> bool: return not app.session.client.sim.world.ray(at + Vector3(0, h, 0), at + Vector3(0, h, 0) + sun * 40.0).is_empty()
+			if hidden.call(0.3) and hidden.call(1.9) and app.session.client.sim.world.ray(at + Vector3(0, 1, 0), at + Vector3(-5, 1, 0)).is_empty():
+				return at
+	return Vector3(6, 0.01, 4)
+
+
 func _prima() -> void:
 	var app := await _start_app()
-	await _place(app, Vector3(6, 0.01, 4), Vector3(-10, 1.2, 1))
+	if "ombra" in options:
+		var at := _shade(app)
+		await _place(app, at, at + Vector3(-10, 1.2, 1))
+	else:
+		await _place(app, Vector3(6, 0.01, 4), Vector3(-10, 1.2, 1))
 	app.set_physics_process(false)
 	app.view.set_process(false)
 	var s := app.session.client.state
 	app.session.client.vitals.protection = 0
-	for i in 4:
+	for i in 1 if "assalto" in options else 4:
 		if i == 3:
 			var row: Dictionary = WeaponDef.ROWS[0].duplicate()
 			row.model = "sconosciuto"
@@ -301,6 +366,7 @@ func _with_puppets(count: int, puppets: Array[Puppet]) -> App:
 	var app: App = load("res://client/main.tscn").instantiate()
 	app.settings.path = "user://impostazioni_schermate.json"
 	root.add_child(app)
+	app.choose_rifle(not "vecchio" in options)
 	var session := Session.solo(count, BotBrain.Difficulty.NORMAL, 5)
 	session.server.brain_factory = func(_d: int, _s: int) -> BotBrain:
 		puppets.append(Puppet.new())

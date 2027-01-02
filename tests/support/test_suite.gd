@@ -36,3 +36,26 @@ func skip(reason: String) -> void:
 
 func note(text: String) -> void:
 	notes.append(text)
+
+
+## Senza finestra il motore non disegna: le prove "finestra" si rilanciano da sole in una finestra.
+## Restituisce true se si è già in una finestra e la prova va eseguita qui.
+func in_window(suite: String, filter: String) -> bool:
+	if DisplayServer.get_name() != "headless":
+		return true
+	if OS.execute("which", ["xvfb-run"]) != 0:
+		skip("manca xvfb-run")
+		return false
+	var out := []
+	var code := OS.execute("timeout", ["120", "xvfb-run", "-a", "-s", "-screen 0 1920x1080x24", OS.get_executable_path(),
+			"--no-header", "--path", ProjectSettings.globalize_path("res://"), "--rendering-driver", "opengl3", "--audio-driver", "Dummy",
+			"-s", "tests/run.gd", "--", suite, filter], out, true)
+	var text: String = out[0]
+	for line in text.split("\n"):
+		if line.begins_with("     - "):
+			note(line.trim_prefix("     - "))
+		elif line.begins_with("     ! "):
+			failures.append(line.trim_prefix("     ! "))
+	check(code == 0 and text.contains("SUITE %s: 1 prove, 0 fallite" % suite) and not text.contains("SCRIPT ERROR"),
+			"prova in finestra non riuscita (codice %d): %s" % [code, text.right(1500)])
+	return false
