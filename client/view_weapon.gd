@@ -33,7 +33,7 @@ var _arm_r := MeshInstance3D.new()
 var _arm_l := MeshInstance3D.new()
 var _flash := MeshInstance3D.new()
 var _scope := MeshInstance3D.new()
-var _mats: Array[StandardMaterial3D] = []
+var _mats: Array[BaseMaterial3D] = []
 var _shield := FxLook.shield(FOV)
 var _shown := -1 ## Indice dell'arma disegnata.
 var _wanted := -1
@@ -58,7 +58,7 @@ var _last_tick := -1
 
 func _init() -> void:
 	for m in WeaponModels.materials():
-		var own: StandardMaterial3D = m.duplicate()
+		var own: BaseMaterial3D = m.duplicate()
 		_view_rules(own)
 		_mats.append(own)
 	add_child(_gun)
@@ -149,6 +149,12 @@ func show_weapon(index: int, cfg: GameConfig) -> void:
 	_dress(_magazine, model.magazine)
 	_dress(_action, model.action)
 	_flash.position = model.muzzle
+
+
+## Il modello è cambiato dalle impostazioni: posa, tempi e animazioni proseguono.
+func refresh_model(cfg: GameConfig) -> void:
+	if _shown >= 0 and _shown < cfg.weapons.size():
+		show_weapon(_shown, cfg)
 
 
 ## Da chiamare quando parte un proprio colpo.

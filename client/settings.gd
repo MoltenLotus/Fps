@@ -10,6 +10,8 @@ var last_ip := ""
 var show_fps := true
 var sprint_bob := true
 var volume := GameConfig.VOLUME_DEFAULT ## 0..1, 0 = muto.
+var new_rifle := true ## Falso: il fucile d'assalto della versione 0.7, per confronto.
+var fps_limited := true ## Un fotogramma per ogni aggiornamento dello schermo.
 var bots := GameConfig.BOTS_DEFAULT
 var bot_difficulty := BotBrain.Difficulty.NORMAL
 
@@ -53,6 +55,12 @@ func load_file() -> void:
 	var bob: Variant = json.data.get("oscillazione_corsa")
 	if bob is bool:
 		sprint_bob = bob
+	var rifle: Variant = json.data.get("fucile_nuovo")
+	if rifle is bool:
+		new_rifle = rifle
+	var limited: Variant = json.data.get("limite_fps")
+	if limited is bool:
+		fps_limited = limited
 	volume = _number(json.data.get("volume"), volume, 0.0, 1.0)
 	bots = roundi(_number(json.data.get("bot"), bots, 0, GameConfig.MAX_PLAYERS - 1))
 	bot_difficulty = roundi(_number(json.data.get("difficolta_bot"), bot_difficulty, 0, BotBrain.Difficulty.HARD)) as BotBrain.Difficulty
@@ -82,6 +90,7 @@ func save_file() -> void:
 		return
 	f.store_string(JSON.stringify({"sensibilita_mouse": mouse_sens, "ultimo_ip": last_ip,
 			"mostra_fps": show_fps, "oscillazione_corsa": sprint_bob, "volume": volume,
+			"fucile_nuovo": new_rifle, "limite_fps": fps_limited,
 			"bot": bots, "difficolta_bot": bot_difficulty, "mira_assistita": aim_assist,
 			"sensibilita_pad_orizzontale": pad_sens_x, "sensibilita_pad_verticale": pad_sens_y,
 			"sensibilita_pad_in_mira": pad_sens_aim, "curva_pad": pad_curve,
@@ -98,6 +107,15 @@ static func response(curve: Response, x: float) -> float:
 		Response.DYNAMIC:
 			return 0.6 * x + 0.4 * (4.0 * pow(x - 0.5, 3.0) + 0.5)
 	return x * x
+
+
+## Quale fucile d'assalto si disegna. Solo qui: non passa in rete.
+func apply_rifle() -> void:
+	WeaponModels.old_rifle = not new_rifle
+
+
+func apply_fps_limit() -> void:
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if fps_limited else DisplayServer.VSYNC_DISABLED)
 
 
 ## Volume generale, subito: vale per ogni suono del gioco.

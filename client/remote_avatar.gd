@@ -21,8 +21,8 @@ var _skeleton := Skeleton3D.new()
 var _body := MeshInstance3D.new()
 var _weapon := MeshInstance3D.new()
 var _flames: Array[MeshInstance3D] = []
-var _materials: Array[StandardMaterial3D] = [] ## Corpo.
-var _gun_materials: Array[StandardMaterial3D] = []
+var _materials: Array[BaseMaterial3D] = [] ## Corpo.
+var _gun_materials: Array[BaseMaterial3D] = []
 var _shield := FxLook.shield()
 var _phase := 0.0 ## Ciclo del passo, 0..1.
 var _time := 0.0
@@ -157,6 +157,12 @@ func _show_weapon(index: int) -> void:
 	model = WeaponModels.model(cfg.weapons[index].model if index < cfg.weapons.size() else "")
 	_weapon.mesh = model.whole
 	WeaponModels.dress(_weapon, _gun_materials)
+
+
+## Il modello è cambiato dalle impostazioni.
+func refresh_model() -> void:
+	if model != null:
+		_show_weapon(weapon_index)
 
 
 # --- Vivo ---
@@ -445,6 +451,6 @@ func _set_fade(alpha: float) -> void:
 	if alpha == _fade:
 		return
 	_fade = alpha
-	for m: StandardMaterial3D in _materials + _gun_materials:
+	for m: BaseMaterial3D in _materials + _gun_materials:
 		m.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED if alpha >= 1.0 else BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
 		m.albedo_color.a = alpha

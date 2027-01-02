@@ -15,6 +15,8 @@ func _ready() -> void:
 	_bind_pad_to_menu()
 	settings.load_file()
 	settings.apply_volume()
+	settings.apply_rifle()
+	settings.apply_fps_limit()
 	player_input.settings = settings
 	hud.settings = settings
 	hud.player_input = player_input
@@ -148,6 +150,14 @@ func _unhandled_input(event: InputEvent) -> void:
 ## Da soli la pausa ferma tutto: simulazione, bot, tempo, effetti e suoni sotto GameView.
 func solo_paused() -> bool:
 	return paused and session != null and not session.online
+
+
+## Cambia subito l'arma propria e quella degli altri, anche a partita ferma.
+func choose_rifle(new: bool) -> void:
+	settings.new_rifle = new
+	settings.apply_rifle()
+	if view != null:
+		view.refresh_models()
 
 
 func pause() -> void:

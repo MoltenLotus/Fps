@@ -3,12 +3,20 @@ extends RefCounted
 ## Modelli delle armi, costruiti da codice una volta sola. Misure in metri; la canna guarda
 ## verso -Z e l'origine è in cima all'impugnatura. La chiave è `WeaponDef.model`; una chiave
 ## vuota o sconosciuta dà il modello predefinito. Per una forma nuova: una funzione in BUILDERS.
+## Il fucile d'assalto è invece un file del progetto, creato da art/fucile_assalto.py; se manca o è
+## rovinato, o se il giocatore lo preferisce, si usa quello vecchio costruito qui.
 
 const METAL := 0
 const POLY := 1
 const GLASS := 2
 const GLOW := 3
+const RIFLE := 4 ## Fucile d'assalto: colore, normali e materiali stanno nelle texture...
+const RIFLE_DOT := 5 ## ...tranne il punto rosso della mira.
 const DEFAULT := "predefinita"
+
+const RIFLE_KEY := "assalto"
+const RIFLE_FILE := "res://client/modelli/fucile_assalto.glb"
+const RIFLE_TEXTURES := "res://client/modelli/fucile_assalto_%s.png" ## colore, normali, orm.
 
 const STEEL := Color("35383d")
 const BLACK := Color("1f2124")
@@ -39,14 +47,23 @@ class Model:
 	var butt := Vector3.ZERO ## Calcio, contro la spalla.
 	var scope := 0.0 ## Raggio dell'oculare; 0 = niente cannocchiale.
 	var eye := 0.2 ## Distanza dell'occhio dalla mira.
+	var textured := false ## Viene da un file, con le sue texture.
 
+
+static var old_rifle := false ## Scelta del giocatore (Settings.apply_rifle).
+static var rifle_file := RIFLE_FILE ## Le prove li cambiano per far mancare modello o texture.
+static var rifle_textures := RIFLE_TEXTURES
 
 static var _cache := {}
-static var _materials: Array[StandardMaterial3D] = []
+static var _materials: Array[BaseMaterial3D] = []
+static var _rifle: Model
+static var _rifle_read := false ## Il file si legge una volta sola, anche se non va bene.
 
 
 static func model(key: String) -> Model:
 	key = resolve(key)
+	if key == RIFLE_KEY and not old_rifle and _new_rifle() != null:
+		return _rifle
 	if not _cache.has(key):
 		finish(shape(key))
 	return _cache[key]
@@ -65,6 +82,8 @@ static func prepare(cfg: GameConfig) -> void:
 	var seen := {}
 	for w in cfg.weapons:
 		var key := resolve(w.model)
+		if key == RIFLE_KEY and not old_rifle and _new_rifle() != null:
+			continue
 		if not seen.has(key) and not _cache.has(key):
 			seen[key] = true
 			jobs.append(shape.bind(key))
@@ -75,8 +94,8 @@ static func prepare(cfg: GameConfig) -> void:
 		ends[i].call(jobs[i].call())
 
 
-## Metallo, polimero, vetro, punto luminoso.
-static func materials() -> Array[StandardMaterial3D]:
+## Metallo, polimero, vetro, punto luminoso; poi il fucile d'assalto e il suo punto rosso.
+static func materials() -> Array[BaseMaterial3D]:
 	if _materials.is_empty():
 		for v: Array in [[0.55, 0.42, 0.5], [0.0, 0.72, 0.35], [0.7, 0.12, 0.6], [0.0, 1.0, 0.0]]:
 			var m := StandardMaterial3D.new()
@@ -87,11 +106,104 @@ static func materials() -> Array[StandardMaterial3D]:
 			m.metallic_specular = v[2]
 			_materials.append(m)
 		_materials[GLOW].shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_materials.append(_rifle_material())
+		var dot := StandardMaterial3D.new()
+		dot.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		dot.albedo_color = Color("ff3b30")
+		_materials.append(dot)
 	return _materials
 
 
+## Dimentica modelli letti e materiali: serve alle prove che cambiano i file.
+static func forget_rifle() -> void:
+	_rifle = null
+	_rifle_read = false
+	_materials = []
+
+
+static func _rifle_texture(kind: String) -> Texture2D:
+	var path := rifle_textures % kind
+	return load(path) as Texture2D if ResourceLoader.exists(path) else null
+
+
+## Le tre texture si leggono una volta per pixel: occlusione, ruvidità e metallo stanno in
+## un'immagine sola. Il filtro anisotropo costerebbe più di tutto il resto dell'arma.
+static func _rifle_material() -> ORMMaterial3D:
+	var m := ORMMaterial3D.new()
+	m.albedo_texture = _rifle_texture("colore")
+	m.normal_enabled = true
+	m.normal_texture = _rifle_texture("normali")
+	m.orm_texture = _rifle_texture("orm")
+	m.ao_enabled = true
+	m.ao_light_affect = 0.55 # Le ombre negli incastri si vedono anche al sole.
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	return m
+
+
+## Il fucile del file, o null se non è utilizzabile.
+static func _new_rifle() -> Model:
+	if not _rifle_read:
+		_rifle_read = true
+		var problem := _read_rifle()
+		if problem != "":
+			_rifle = null
+			push_warning("Fucile d'assalto nuovo non utilizzabile (%s): si usa quello vecchio." % problem)
+	return _rifle
+
+
+## Legge parti e punti d'uso; restituisce il problema trovato, vuoto se va tutto bene.
+static func _read_rifle() -> String:
+	if not ResourceLoader.exists(rifle_file):
+		return "manca %s" % rifle_file
+	var scene := load(rifle_file) as PackedScene
+	var root := scene.instantiate() if scene != null else null
+	if root == null:
+		return "modello rovinato"
+	var m := Model.new()
+	m.key = RIFLE_KEY
+	m.textured = true
+	m.action_travel = 0.035
+	m.eye = 0.17
+	m.body = _rifle_part(root, "corpo")
+	m.magazine = _rifle_part(root, "caricatore")
+	m.action = _rifle_part(root, "otturatore")
+	m.whole = _rifle_part(root, "leggero")
+	var points := {}
+	for name: String in ["volata", "mira", "appoggio", "caricatore", "calcio"]:
+		var at := root.get_node_or_null("punto_" + name) as Node3D
+		if at != null:
+			points[name] = at.position
+	root.free()
+	if m.body == null or m.magazine == null or m.action == null or m.whole == null:
+		return "parti mancanti"
+	if points.size() < 5:
+		return "punti d'uso mancanti"
+	m.muzzle = points.volata
+	m.sight = points.mira
+	m.support = points.appoggio
+	m.magazine_at = points.caricatore
+	m.butt = points.calcio
+	for kind: String in ["colore", "normali", "orm"]:
+		if _rifle_texture(kind) == null:
+			return "texture \"%s\" mancante o rovinata" % kind
+	_rifle = m
+	return ""
+
+
+## Le superfici prendono il numero del loro materiale, come nei modelli costruiti dal codice.
+static func _rifle_part(root: Node, name: String) -> ArrayMesh:
+	var mi := root.get_node_or_null(name) as MeshInstance3D
+	var mesh := mi.mesh as ArrayMesh if mi != null else null
+	if mesh == null:
+		return null
+	for i in mesh.get_surface_count():
+		if mesh.surface_get_name(i) in ["fucile", "punto"]:
+			mesh.surface_set_name(i, str(RIFLE if mesh.surface_get_name(i) == "fucile" else RIFLE_DOT))
+	return mesh
+
+
 ## Applica i materiali dati a un'istanza, superficie per superficie.
-static func dress(mi: MeshInstance3D, mats: Array[StandardMaterial3D]) -> void:
+static func dress(mi: MeshInstance3D, mats: Array[BaseMaterial3D]) -> void:
 	if mi.mesh != null:
 		for i in mi.mesh.get_surface_count():
 			mi.set_surface_override_material(i, mats[int(mi.mesh.surface_get_name(i))])

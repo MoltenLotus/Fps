@@ -237,6 +237,13 @@ func _ledge_near(v: Protocol.RemoteView) -> Vector3:
 	return v.pos + dir * 0.6 + Vector3(0, 1.2, 0)
 
 
+## Dopo un cambio di modello nelle impostazioni: subito, anche in pausa.
+func refresh_models() -> void:
+	weapon.refresh_model(client.cfg)
+	for id: int in _avatars:
+		_avatars[id].refresh_model()
+
+
 # --- Eventi ---
 
 func _on_fired(shot: Shot) -> void:

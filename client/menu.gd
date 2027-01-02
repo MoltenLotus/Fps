@@ -159,6 +159,10 @@ func show_settings(back: Callable, from_controller := false) -> void:
 	var pad := _button(box, "Controller", show_controller.bind(back))
 	var fps := _button(box, _fps_label(), func() -> void: app.settings.show_fps = not app.settings.show_fps)
 	fps.pressed.connect(func() -> void: fps.text = _fps_label())
+	_choice(box, "Limite FPS", ["schermo", "nessuno"], int(not app.settings.fps_limited), func(i: int) -> void:
+		app.settings.fps_limited = i == 0
+		app.settings.apply_fps_limit())
+	_choice(box, "Fucile d'assalto", ["nuovo", "vecchio"], int(not app.settings.new_rifle), func(i: int) -> void: app.choose_rifle(i == 0))
 	var bob := _button(box, _bob_label(), func() -> void: app.settings.sprint_bob = not app.settings.sprint_bob)
 	bob.pressed.connect(func() -> void: bob.text = _bob_label())
 	_button(box, "Indietro", _back)
