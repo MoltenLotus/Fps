@@ -19,6 +19,7 @@ const HAND_TIME := 0.12
 var _rng := RandomNumberGenerator.new()
 var _seen: Array[Vector3] = [] ## Punti veri del bersaglio, dal più vecchio: legge solo quelli passati.
 var _looks: Array[Vector2] = [] ## Mirino vero: anche questo si legge solo in ritardo.
+var _eye := Vector3.ZERO ## I propri occhi al passo prima.
 var _turns: Array[Vector2] = [] ## Rotazioni chieste nell'ultimo tempo di reazione.
 var _judge := Vector2.ZERO
 var _hand := Vector2.ZERO
@@ -48,7 +49,10 @@ func stick(eye: Vector3, chest: Vector3, look: Vector2, top: Vector2, zone: floa
 	for turn in _turns:
 		error -= turn
 	error += _judge * Vector2(1.0, 0.5) / distance
-	var rate := error * GAIN + Vector2(-speed.x / distance, 0.0)
+	# Il proprio passo lo conosce senza ritardo.
+	var own := (eye - _eye) / GameConfig.DT
+	_eye = eye
+	var rate := error * GAIN + Vector2((own.x - speed.x) / distance, 0.0)
 	var wanted := Vector2(-rad_to_deg(rate.x) / top.x, -rad_to_deg(rate.y) / top.y)
 	wanted = wanted.limit_length(1.0)
 	_turns.append(Vector2(-deg_to_rad(wanted.x * top.x), -deg_to_rad(wanted.y * top.y)) * GameConfig.DT)

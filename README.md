@@ -48,7 +48,7 @@ In mira la sensibilità si divide per l'ingrandimento. Da **Impostazioni** si re
 
 Accanto si vedono le due levette dal vivo: se una, lasciata, risulta "si muove", ha deriva e va alzata la sua zona morta. In questa schermata ci si sposta con la croce direzionale, così provare le levette non cambia nulla.
 
-La **mira assistita** agisce solo vicino a un nemico in vista: la levetta destra rallenta, la visuale segue in parte il suo spostamento e, nel livello Normale, premendo L2 si avvicina un poco al busto. Non spara, non agisce attraverso i muri e a fondo corsa vince sempre la levetta. Si spegne con un tasto della tastiera o un movimento deciso del mouse e torna dopo mezzo secondo usando il pad.
+La **mira assistita** agisce solo vicino a un nemico in vista. Appena ci si sposta con la levetta sinistra, con o senza L2, la visuale segue il nemico e si avvicina piano al busto; la levetta destra vicino a lui rallenta. Nel livello Normale premere L2 dà anche un breve richiamo. Non spara, non agisce attraverso i muri e a fondo corsa vince sempre la levetta. Si spegne con un tasto della tastiera o un movimento deciso del mouse e torna dopo mezzo secondo usando il pad.
 
 ## La partita
 **Gioca da solo** e **Ospita** chiedono quanti bot (da 0 a 7) e la difficoltà; la scelta resta salvata. Vince chi arriva a 20 uccisioni, o chi ne ha di più dopo 10 minuti; a parità contano le morti. Poi 10 secondi di classifica e si ricomincia. Senza avversari è un allenamento, senza tempo.

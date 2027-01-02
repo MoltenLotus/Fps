@@ -165,41 +165,86 @@ Il risultato "1 colpo" del fucile a pompa vale mirando al centro del busto (1,0 
 - **Velocità di rotazione del pad**: orizzontale = 90°/s × sensibilità orizzontale × curva; verticale = 90°/s × 0,7 × sensibilità verticale × curva. Con i predefiniti (2,0 e 2,0): 180°/s e 126°/s a fondo corsa. A parità di tempo la rotazione è la stessa a 30, 60 e 144 fotogrammi al secondo (±2%).
 - Perdita del fuoco, pausa e scollegamento del pad rilasciano anche questi comandi. Il clic o il tasto che chiude un menu non fa sparare.
 
-**R30. Mira assistita, solo pad.** Quella della versione 5 non si notava: ora è a livelli, "Spenta", "Leggera" e "**Normale**" (predefinita, di forza paragonabile a quella nota di Call of Duty). Tutti i numeri sono [REG].
+**R30. Mira assistita, solo pad.** Quella della versione 5 non si notava: ora è a livelli, "Spenta", "Leggera" e "**Normale**" (predefinita, di forza paragonabile a quella nota di Call of Duty). Si sente **appena ci si sposta con la levetta sinistra, con o senza L2**: L2 aggiunge solo il richiamo. Tutti i numeri sono [REG].
+
+| Levette in uso | Cosa agisce |
+|---|---|
+| Nessuna | niente, tranne il richiamo premendo L2 e, per 0,15 s, l'aggancio che si spegne |
+| Solo destra | rallentamento e inseguimento |
+| Solo sinistra | **aggancio**: inseguimento forte e correzione, zona ampia |
+| Entrambe | rallentamento e aggancio, che lascia spazio alla mano |
+
 - **Bersagli**: solo nemici mostrati, vivi, non protetti, con busto o testa in linea libera dagli occhi, entro 40 m × zoom attuale (massimo 100 m). Se una condizione cade, ogni effetto cessa nello stesso fotogramma. Mai attraverso i muri, mai sparo automatico.
-- **Zona**: si misura dal mirino al punto più vicino dell'asse del corpo. `a` = semilarghezza apparente = arcotangente(0,32 m / distanza): 3,7° a 5 m, 1,2° a 15 m, 0,5° a 40 m. L'effetto è pieno entro `a` e cala con gradualità fino a zero al bordo `R`:
+- **Zona di rallentamento, inseguimento della sola destra e richiamo**: si misura dal mirino al punto più vicino dell'asse del corpo. `a` = semilarghezza apparente = arcotangente(0,32 m / distanza): 3,7° a 5 m, 1,2° a 15 m, 0,5° a 40 m. L'effetto è pieno entro `a` e cala con gradualità fino a zero al bordo `R`:
 
 | Valore | Senza mira | In mira |
 |---|---|---|
 | Bordo `R` | 2,5 × `a`, tra 2,5° e 10° | 1,8 × `a`, tra 2,0° / zoom e 8° |
 | Rallentamento pieno, Normale: la levetta destra gira al | 35% | 35% |
 | Rallentamento pieno, Leggera | 60% | 65% |
-| Inseguimento pieno, Normale | 70%, max 75°/s | 70%, max 75°/s |
-| Inseguimento pieno, Leggera | 45%, max 40°/s | 40%, max 40°/s |
+| Inseguimento pieno con la sola destra, Normale | 70%, max 75°/s | 70%, max 75°/s |
+| Inseguimento pieno con la sola destra, Leggera | 45%, max 40°/s | 40%, max 40°/s |
 
 - `R` non è mai minore di `a`. Tra i due stati i valori seguono l'avanzamento della mira, senza salti; lo zoom conta anche col cannocchiale.
 - **Rallentamento**: riduce la velocità della levetta destra, dopo curva e sensibilità.
-- **Inseguimento**: aggiunge alla visuale la percentuale indicata dello spostamento angolare del bersaglio, dovuto al moto suo e del giocatore. Solo se una levetta, **anche la sola sinistra**, è oltre la propria zona morta. Ricomparse e cambi di posa non contano come spostamento.
-- **Richiamo**, solo Normale: premendo L2 con il mirino entro `R` "senza mira", la visuale va verso il centro del busto (R19) per al massimo **0,15 s** e **45°/s**, coprendo al massimo il **70%** della distanza iniziale. Una volta per pressione, non prima di 0,5 s dal precedente. Funziona anche a levette ferme. Nessun richiamo se la mira non può iniziare (ricarica, cambio arma, manovra di scavalcamento o arrampicata): se una di queste comincia a richiamo in corso lo interrompe, e finita non lo fa ripartire con L2 ancora tenuto. Lo interrompono L2 rilasciato, bersaglio perso o levetta destra spinta in verso opposto.
-- **Bersaglio quasi in verticale**: inseguimento e richiamo calano da 60° di pendenza (dello sguardo o del bersaglio) e sono nulli da 75°; l'inseguimento non gira mai la visuale in orizzontale oltre il doppio del suo massimo [REG]. Una levetta che trema sul bordo della zona morta non dà scatti: l'effetto entra in 0,1 s.
+- **Inseguimento**: aggiunge alla visuale la percentuale indicata dello spostamento angolare del bersaglio, dovuto al moto suo e del giocatore. Solo se una levetta è oltre la propria zona morta. Ricomparse e cambi di posa non contano come spostamento.
+- **Aggancio con la levetta sinistra**: quando la sinistra è oltre la propria zona morta, questi valori sostituiscono l'inseguimento della tabella sopra. Sono **gli stessi con e senza L2**:
+
+| Valore | Normale | Leggera |
+|---|---|---|
+| Bordo della zona `S` | 4,5 × `a`, tra 5° e 14° (14° a 5 m, 8,2° a 10 m, 5,5° a 15 m, 5° da circa 16 m in poi) | 3 × `a`, tra 3,5° e 10° |
+| Inseguimento, suo e proprio moto | 85%, max 160°/s | 65%, max 90°/s |
+| Correzione verso il corpo: velocità per ogni grado di distanza | 3°/s | 2,5°/s |
+| Correzione: velocità massima | **20°/s** | **12°/s** |
+
+  - Effetto pieno fino a metà di `S`, poi cala con gradualità fino a zero al bordo. Con uno zoom oltre 1,3 `S` si divide per (zoom / 1,3); non è mai minore di `R`. Il rallentamento resta nella sua zona `R`: la zona ampia non rende pesante la levetta destra.
+  - **Correzione**: continua finché ci si sposta, anche con bersaglio fermo. In orizzontale va verso l'asse del busto (R19) e si annulla entro mezza semilarghezza (`a` / 2), così non inchioda il mirino al centro; in verticale porta solo alla fascia tra centro del busto e centro della testa, e chi mira alla testa non viene tirato giù. La velocità cala avvicinandosi: nessuno scatto e nessuna oscillazione.
+  - **Direzione della levetta sinistra**: correzione intera di lato, **40%** solo avanti o indietro, in proporzione nelle diagonali. L'inseguimento è uguale in ogni direzione. Conta la levetta, non lo spostamento: vale anche spingendo contro un ostacolo o in volo.
+  - Entra in 0,10 s da quando si muove la levetta e da ogni cambio di bersaglio. Lasciata la levetta **si spegne entro 0,15 s**, calando con gradualità negli ultimi 0,10 s: così resta attivo nel destra-sinistra rapido, quando la levetta passa per il centro, e la visuale non si blocca di colpo. Oltre quel tempo, nessuna rotazione.
+  - **Con anche la destra in uso**: tra 0 e 30% della sua corsa (`x`) l'inseguimento passa da 85% a 70% (Leggera da 65% a 45%) e la correzione si dimezza, perché segue già la mano. Dal 30% la correzione non va mai contro la levetta destra; tra 75% e 90% svanisce del tutto.
+- **Richiamo**, solo Normale: premendo L2 con il mirino entro `R` "senza mira", la visuale va verso il centro del busto (R19) per al massimo **0,15 s** e **45°/s**, coprendo al massimo il **70%** della distanza iniziale. Una volta per pressione, non prima di 0,5 s dal precedente. Funziona anche a levette ferme. Nessun richiamo se la mira non può iniziare (ricarica, cambio arma, manovra di scavalcamento o arrampicata): se una di queste comincia a richiamo in corso lo interrompe, e finita non lo fa ripartire con L2 ancora tenuto. Lo interrompono L2 rilasciato, bersaglio perso o levetta destra spinta in verso opposto. Se ci si sta spostando si aggiunge all'aggancio; da solo non deve fare la differenza.
+- **Bersaglio quasi in verticale**: inseguimento, correzione e richiamo calano da 60° di pendenza (dello sguardo o del bersaglio) e sono nulli da 75°; l'inseguimento non gira mai la visuale in orizzontale oltre il doppio del suo massimo [REG]. Una levetta che trema sul bordo della zona morta non dà scatti: l'effetto entra in 0,1 s.
 - **La levetta vince sempre**: con la destra oltre il 90% della corsa (`x`) il rallentamento non scende sotto il 70% della velocità e l'inseguimento non si oppone mai alla levetta; il passaggio è graduale dal 75%. Con i valori predefiniti, dal centro di un bersaglio fermo a 15 m si esce di lato dalla zona entro 0,20 s, con ogni arma, in mira o no.
-- **Bersaglio stabile**: si sceglie quello con distanza dal mirino minore in rapporto al proprio `R`. Si cambia solo se quello attuale non è più valido o se un altro resta sotto il 60% del suo rapporto per 0,10 s. Dopo un cambio l'inseguimento rientra in 0,10 s. Tra due nemici vicini non si alterna e la visuale non salta dall'uno all'altro.
-- A levette ferme, richiamo a parte, la mira non si muove. Con bersaglio e giocatore fermi l'inseguimento vale zero.
+- **Bersaglio stabile**: si sceglie quello con distanza dal mirino minore in rapporto al proprio bordo (`S` con la sinistra in uso, altrimenti `R`). Si cambia solo se quello attuale non è più valido o se un altro resta sotto il 60% del suo rapporto per 0,10 s. Dopo un cambio inseguimento e correzione rientrano in 0,10 s. Tra due nemici vicini non si alterna e la visuale non salta dall'uno all'altro.
+- A levette ferme, richiamo e spegnimento dell'aggancio (0,15 s) a parte, la mira non si muove. Con la sola destra in uso e bersaglio e giocatore fermi, nessuna rotazione aggiunta.
+- Le rotazioni aggiunte sono le stesse a 30, 60 e 144 fotogrammi al secondo (±3% o ±0,15°). La correzione usa la posizione del bersaglio nell'istante calcolato, non quella di fine fotogramma: altrimenti a 30 al secondo aiuta di più.
 - **Mouse e tastiera**: la spengono subito solo un tasto della tastiera o un movimento voluto del mouse, cioè uno spostamento netto di almeno **12 pixel in 0,15 s**. Movimenti minori, clic e rotella no: così rumore e touchpad appena sfiorato non contano. Torna dopo 0,5 s senza quei comandi e senza tasti della tastiera premuti, al primo pulsante o grilletto del pad o levetta oltre il maggiore tra la sua zona morta e 0,25.
 - **In rete**: agisce sul client, sulle posizioni mostrate, e modifica lo sguardo prima di creare il comando. Al server arriva uno sguardo normale e R24 riporta i bersagli proprio a quelle posizioni. Danni, dispersione e versione di rete non cambiano.
 - "Spenta", o senza bersagli validi nella zona: comandi identici a quelli senza questa funzione.
 
-**Prova di efficacia**: un giocatore simulato imperfetto usa solo gli assi del pad: vede il bersaglio con 0,25 s di ritardo e ha un errore di mano casuale. Non sa quale livello è attivo; stessi semi e stessi parametri per tutti. Fucile d'assalto, bersaglio che si sposta di lato a 5 m/s invertendo ogni secondo, almeno 2.000 colpi per caso: (a) in mira a 15 m; (b) senza mira a 8 m.
+**Prova di efficacia**: un giocatore simulato imperfetto usa solo gli assi del pad: vede il bersaglio con 0,25 s di ritardo e ha un errore di mano casuale. Non sa quale livello è attivo; stessi semi e stessi parametri per tutti. Fucile d'assalto, bersaglio che si sposta di lato a 5 m/s invertendo ogni secondo, almeno 2.000 colpi per caso: (a) in mira a 15 m; (b) senza mira a 8 m. Ogni caso si prova con giocatore fermo (sola destra) e mentre va e viene di lato con la sinistra, invertendo ogni 0,7 s (entrambe).
 
 | Misura | Esito richiesto [REG] |
 |---|---|
 | Taratura: colpi a segno con Spenta | tra 20% e 40% |
-| Normale, in (a) e in (b) | almeno **15 punti** in più di Spenta e almeno **1,4 volte** tanto; mai oltre il **75%** |
+| Normale, in (a) e in (b), da fermo e in movimento | almeno **15 punti** in più di Spenta e almeno **1,4 volte** tanto; mai oltre il **75%** |
+| Normale in movimento, rispetto a Normale da fermo | non peggiora (tolleranza 2 punti) |
 | Leggera | tra Spenta e Normale, almeno 5 punti in più di Spenta |
-| Non mira da sola: caso (a), Normale, levetta destra ferma, sinistra in uso, partenza dal centro del busto | al massimo 50% |
-| Fuori dalla zona, levetta destra ferma, senza L2 | la visuale non ruota |
-| Fucile di precisione in mira a 30 m, fucile a pompa a 6 m | Normale non peggiora i colpi a segno rispetto a Spenta |
+| Fuori dalla zona (`S`, o `R` con la sinistra ferma), levetta destra ferma | la visuale non ruota |
+| Fucile di precisione in mira a 30 m, fucile a pompa a 6 m, da fermo e in movimento | Normale non peggiora i colpi a segno rispetto a Spenta |
 | 30, 60 e 144 fotogrammi al secondo | colpi a segno entro ±5 punti |
+
+**Prova di spostamento**, la richiesta del committente: **levetta destra sempre ferma**. Il giocatore va e viene di lato con la sola sinistra invertendo ogni secondo, a 5 e a 7,5 m/s; nemico fermo oppure che va e viene a 5 m/s invertendo ogni 0,7 s; distanze 5, 10, 15 e 25 m; mirino che parte a 0°, 2° e 4° dal centro del busto; con L2 (tenuto, mira completa) e senza; 6 s per caso, senza sparare. Si misura la percentuale di tempo con il mirino su una zona colpibile. "Oggi" è la versione con il solo inseguimento al 70%.
+
+| Misura, livello Normale | Oggi | Esito richiesto [REG] |
+|---|---|---|
+| 5 m/s, partenza 0° e 2°, senza L2: media | 39% | almeno **75%**, e mai oltre il 95% |
+| Gli stessi, caso peggiore | 17% | almeno **60%** |
+| 5 m/s, partenza 4°, con e senza L2: caso peggiore | 3% | almeno **50%** |
+| 7,5 m/s, partenza 0° e 2°, con e senza L2: media | 28% | almeno **55%** |
+| Differenza tra con e senza L2 | fino a 35 punti | media al massimo **5 punti**, singolo caso al massimo **15** |
+| Leggera, 5 e 7,5 m/s, partenza 0° e 2°: media | - | almeno 25% e almeno 20 punti sotto Normale |
+| 30, 60 e 144 fotogrammi al secondo: media | - | entro ±5 punti |
+
+**Non mira da sola**
+
+| Misura, livello Normale | Esito richiesto [REG] |
+|---|---|
+| Entrambe le levette ferme da almeno 0,15 s, senza L2, nemico che passa nel mirino | la visuale non ruota |
+| Sinistra in uso, mirino a 6° da un nemico fermo a 15 m, giocatore tenuto fermo | la visuale non ruota |
+| Lo stesso, mirino a 3° | dopo 1 s resta a meno di 1,2°; mai oltre 20°/s; spingendo solo avanti la velocità massima è il 30-60% di quella laterale |
+| Casi (a) e (b) in movimento con levetta destra ferma: mirino rimesso sul busto, tenendo conto della propria posizione, ogni 2 s | colpi a segno al massimo **80%** |
+| Lo stesso con precisione a 30 m e pompa a 6 m | al massimo **80%** |
 
 **R31. HUD**, in italiano. Leggibile a 1280×720 e 1920×1080; nessun elemento copre il mirino, il contatore FPS o un altro elemento.
 - **Mirino**: l'apertura segue la dispersione reale (±10%); in mira col fucile di precisione diventa un reticolo.
@@ -273,8 +318,11 @@ Il risultato "1 colpo" del fucile a pompa vale mirando al centro del busto (1,0 
 | Strisciata ampia sul touchpad vista come mouse | vale come movimento voluto: assistenza spenta, torna dopo 0,5 s |
 | Levetta con deriva oltre la zona morta | la visuale o il giocatore si muovono: il riquadro lo mostra e basta alzare la zona morta |
 | Levetta con deriva mentre si gioca col mouse | sotto 0,25 non riaccende la mira assistita |
-| Due nemici che si incrociano davanti al mirino | al massimo un cambio di bersaglio per incrocio, nessuno scatto |
-| Nemico che va dietro un muro mentre lo si segue | inseguimento, rallentamento e richiamo cessano nello stesso fotogramma |
+| Due nemici che si incrociano davanti al mirino, levetta sinistra in uso | al massimo un cambio di bersaglio per incrocio; la visuale non supera l'inseguimento del bersaglio più 20°/s |
+| Deriva della levetta sinistra oltre la zona morta, destra ferma | l'aggancio agisce come se ci si spostasse: si alza la zona morta |
+| Levetta sinistra lasciata mentre la correzione è in corso | la correzione svanisce entro 0,15 s, senza salti; il richiamo di L2 già iniziato finisce |
+| Nemico molto vicino che passa di lato mentre ci si sposta | l'inseguimento si ferma a 160°/s: il mirino può perderlo, nessuno scatto per recuperarlo |
+| Nemico che va dietro un muro mentre lo si segue | inseguimento, correzione, rallentamento e richiamo cessano nello stesso fotogramma |
 | L2 premuto a raffica | un richiamo per pressione, mai più di 2 al secondo |
 | Pad scollegato nella schermata "Controller" | compare "Nessun pad collegato"; i valori restano, si continua con tastiera e mouse |
 | Pausa | in solitaria si fermano simulazione, bot, tempo e suoni; in rete si continua e si resta vulnerabili |
@@ -282,7 +330,7 @@ Il risultato "1 colpo" del fucile a pompa vale mirando al centro del busto (1,0 
 | Nessun dispositivo audio | il gioco parte e funziona, muto |
 
 ## 8. Chi verifica cosa
-**In automatico**: tabelle di armi e tempi per uccidere, sparo in ogni stato, zone colpibili e pose (R18-R21); vita, ricomparsa e partita (R22-R25); colpi confermati con rete disturbata e abusi (R24, casi limite); lealtà, precisione, movimento e tempi dei bot (R26-R28); comandi, zone morte, curve, mira assistita con la prova di efficacia, rumore del mouse, HUD, schermata "Controller", file vecchi e versione, con input simulati (R29-R33); la prova di R24 si ripete con mira assistita Normale; contenuto dei suoni (R33); tempi, traffico e pacchetto (R34). Si ripetono tutti i test della parte 1.
+**In automatico**: tabelle di armi e tempi per uccidere, sparo in ogni stato, zone colpibili e pose (R18-R21); vita, ricomparsa e partita (R22-R25); colpi confermati con rete disturbata e abusi (R24, casi limite); lealtà, precisione, movimento e tempi dei bot (R26-R28); comandi, zone morte, curve, mira assistita con le prove di efficacia e di spostamento, rumore del mouse, HUD, schermata "Controller", file vecchi e versione, con input simulati (R29-R33); la prova di R24 si ripete con mira assistita Normale; contenuto dei suoni (R33); tempi, traffico e pacchetto (R34). Si ripetono tutti i test della parte 1.
 
 **A occhio, da schermate**: forma delle armi, pose, effetti, HUD, schermata "Controller" e menu principale alle due risoluzioni.
 
@@ -291,7 +339,7 @@ Il risultato "1 colpo" del fucile a pompa vale mirando al centro del busto (1,0 
 **Solo il committente può giudicare**
 - Se le tre armi danno sensazioni diverse e il ritmo ricorda il genere che ama.
 - Se si muore troppo in fretta o troppo lentamente.
-- Se la mira assistita Normale si sente chiaramente e ricorda Call of Duty, senza dare l'impressione di mirare da sola.
+- Se la mira assistita Normale si sente chiaramente muovendo la sola levetta sinistra, con e senza L2, e ricorda Call of Duty, senza dare l'impressione di mirare da sola.
 - Se curva, zone morte e sensibilità bastano a sentire proprio il pad.
 - Se i bot normali sono una sfida e sembrano giocatori credibili.
 - Se armi e suoni hanno un aspetto adulto e non danno fastidio dopo mezz'ora.

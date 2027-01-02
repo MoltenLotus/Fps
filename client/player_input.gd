@@ -314,7 +314,7 @@ func _process(delta: float) -> void:
 		return
 	_hand.turn = Vector2(turn_x, turn_y)
 	_hand.push = push
-	_hand.moving = push > 0.0 or stick(JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y) != Vector2.ZERO
+	_hand.left = stick(JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y)
 	_hand.pulled = pulled and _wanted == 0
 	_hand.aiming = _pads.values().any(func(p: Dictionary) -> bool: return p.buttons.has("aim"))
 	_assist.update(client, Vector2(yaw, pitch), _hand, settings.aim_assist, Engine.get_physics_interpolation_fraction(), delta)
